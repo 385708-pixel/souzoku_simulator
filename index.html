@@ -189,6 +189,7 @@
               <option value="cash">🏦 現預金</option>
               <option value="stock">📈 有価証券</option>
               <option value="insurance">🛡️ 生命保険金</option>
+              <option value="retirement">🎖️ 死亡退職金</option>
               <option value="other_asset">💎 その他財産</option>
               <option value="debt">🧾 債務・葬式費用</option>
             </select>
@@ -235,12 +236,20 @@
             </div>
             <div class="mt-2.5 pt-2 border-t border-white/15 space-y-1 text-[11px]">
               <div class="flex justify-between text-slate-300">
-                <span>正味遺産総額:</span>
+                <span>正味遺産総額（配分済）:</span>
                 <span id="summary-net-estate" class="font-bold text-white">0 万円</span>
               </div>
               <div class="flex justify-between text-emerald-300">
                 <span>小規模宅地特例減額:</span>
                 <span id="summary-shoukibo" class="font-bold">▲ 0 万円</span>
+              </div>
+              <div id="summary-insurance-row" class="hidden flex justify-between text-amber-300">
+                <span>生命保険金 非課税控除:</span>
+                <span id="summary-insurance-exempt" class="font-bold">▲ 0 万円</span>
+              </div>
+              <div id="summary-retirement-row" class="hidden flex justify-between text-amber-300">
+                <span>死亡退職金 非課税控除:</span>
+                <span id="summary-retirement-exempt" class="font-bold">▲ 0 万円</span>
               </div>
               <div class="flex justify-between text-indigo-200">
                 <span>基礎控除額:</span>
@@ -268,7 +277,7 @@
         </div>
 
         <div class="text-[10px] text-slate-400 leading-relaxed pt-2 border-t border-slate-100">
-          ※ 概算シミュレーションです。特定居住用宅地等（330㎡上限・80%減）、貸付事業用宅地等（200㎡上限・50%減・併用調整対応）、生命保険非課税枠（500万円×法定相続人数）、配偶者の税額軽減、2割加算を自動反映しています。
+          ※ 概算シミュレーションです。配分済みの遺産を対象に、特定居住用宅地等（330㎡上限・80%減）、貸付事業用宅地等（200㎡上限・50%減・併用調整対応）、生命保険金・死亡退職金の各非課税枠（500万円×法定相続人数）、配偶者の税額軽減、2割加算を自動反映しています。
         </div>
       </div>
     </aside>
@@ -531,6 +540,7 @@
       cash: { label: '現預金', icon: '🏦', badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
       stock: { label: '有価証券', icon: '📈', badgeColor: 'bg-violet-50 text-violet-700 border-violet-200' },
       insurance: { label: '生命保険金', icon: '🛡️', badgeColor: 'bg-amber-50 text-amber-700 border-amber-200' },
+      retirement: { label: '死亡退職金', icon: '🎖️', badgeColor: 'bg-orange-50 text-orange-700 border-orange-200' },
       other_asset: { label: 'その他財産', icon: '💎', badgeColor: 'bg-slate-100 text-slate-700 border-slate-200' },
       debt: { label: '債務・葬式費用', icon: '🧾', badgeColor: 'bg-rose-50 text-rose-700 border-rose-200' }
     };
@@ -1182,32 +1192,39 @@
       const statutoryCount = activeHeirs.filter(h => h.isStatutoryHeir).length;
       const basicDeduction = 3000 + 600 * statutoryCount;
       const insuranceExemptionLimit = 500 * statutoryCount;
+      const retirementExemptionLimit = 500 * statutoryCount;
 
-      let totalPositiveAssets = 0;
-      let totalDebts = 0;
-      let totalInsurance = 0;
+      // 配分（分割）された遺産のみで集計（未配分プールは計算に含めない）
+      const activeHeirMap = new Map(activeHeirs.map(h => [h.id, h]));
+      const assignedAssets = state.assets.filter(a => activeHeirMap.has(a.ownerId));
 
-      state.assets.forEach(a => {
+      let assignedPositiveAssets = 0;
+      let assignedDebts = 0;
+      let eligibleInsuranceTotal = 0;
+      let eligibleRetirementTotal = 0;
+
+      assignedAssets.forEach(a => {
+        const owner = activeHeirMap.get(a.ownerId);
         if (a.type === 'debt') {
-          totalDebts += a.amount;
+          assignedDebts += a.amount;
         } else {
-          totalPositiveAssets += a.amount;
-          if (a.type === 'insurance') {
-            totalInsurance += a.amount;
+          assignedPositiveAssets += a.amount;
+          if (owner && owner.isStatutoryHeir && !owner.isRenounced) {
+            if (a.type === 'insurance') eligibleInsuranceTotal += a.amount;
+            if (a.type === 'retirement') eligibleRetirementTotal += a.amount;
           }
         }
       });
 
-      const netEstateBeforeExemptions = Math.max(0, totalPositiveAssets - totalDebts);
-      const actualInsuranceExemption = Math.min(totalInsurance, insuranceExemptionLimit);
+      const actualInsuranceExemption = Math.min(eligibleInsuranceTotal, insuranceExemptionLimit);
+      const actualRetirementExemption = Math.min(eligibleRetirementTotal, retirementExemptionLimit);
 
       let remainingHomeArea = 330;
-      let remainingRentalArea = 200;
       let usedHomeAdjustedArea = 0;
       const shoukiboAssetStatus = {};
 
       activeHeirs.forEach(h => {
-        const ownedHomeLands = state.assets.filter(a => a.ownerId === h.id && a.type === 'land_home');
+        const ownedHomeLands = assignedAssets.filter(a => a.ownerId === h.id && a.type === 'land_home');
         ownedHomeLands.forEach(a => {
           const canApply = !h.isRenounced && (h.role === 'spouse' || h.isCohabiting);
           if (canApply && a.amount > 0 && remainingHomeArea > 0) {
@@ -1232,9 +1249,9 @@
         });
       });
 
-      remainingRentalArea = Math.max(0, 200 - usedHomeAdjustedArea);
+      let remainingRentalArea = Math.max(0, 200 - usedHomeAdjustedArea);
       activeHeirs.forEach(h => {
-        const ownedRentalLands = state.assets.filter(a => a.ownerId === h.id && a.type === 'land_rental');
+        const ownedRentalLands = assignedAssets.filter(a => a.ownerId === h.id && a.type === 'land_rental');
         ownedRentalLands.forEach(a => {
           const isRelative = h.category !== 'other' && !h.isRenounced;
           if (isRelative && a.amount > 0 && remainingRentalArea > 0) {
@@ -1258,38 +1275,17 @@
         });
       });
 
-      remainingRentalArea = Math.max(0, 200 - usedHomeAdjustedArea);
-      activeHeirs.forEach(h => {
-        const ownedRentalLands = state.assets.filter(a => a.ownerId === h.id && a.type === 'land_rental');
-        ownedRentalLands.forEach(a => {
-          const isRelative = h.category !== 'other';
-          if (isRelative && a.amount > 0 && remainingRentalArea > 0) {
-            const area = a.area > 0 ? a.area : 100;
-            const appliedArea = Math.min(area, remainingRentalArea);
-            const eligibleRatio = appliedArea / area;
-            const reduction = Math.floor(a.amount * eligibleRatio * 0.5);
-            remainingRentalArea -= appliedArea;
-            shoukiboAssetStatus[a.id] = {
-              applied: true,
-              reduction,
-              note: `貸付用50%減（${Math.round(appliedArea)}㎡適用）`
-            };
-          } else {
-            shoukiboAssetStatus[a.id] = {
-              applied: false,
-              reduction: 0,
-              note: !isRelative ? '親族外（他人）は対象外' : '併用面積上限（200㎡）超過'
-            };
-          }
-        });
-      });
-
       let totalShoukiboReduction = 0;
+      let totalInsuranceReduction = 0;
+      let totalRetirementReduction = 0;
+      let netEstateBeforeExemptions = 0;
+
       const heirDetails = activeHeirs.map(h => {
-        const ownedAssets = state.assets.filter(a => a.ownerId === h.id);
+        const ownedAssets = assignedAssets.filter(a => a.ownerId === h.id);
         let grossAssets = 0;
         let debts = 0;
         let insurance = 0;
+        let retirement = 0;
         let shoukiboReduction = 0;
         let shoukiboApplied = false;
         const shoukiboNotes = [];
@@ -1300,6 +1296,7 @@
           } else {
             grossAssets += a.amount;
             if (a.type === 'insurance') insurance += a.amount;
+            if (a.type === 'retirement') retirement += a.amount;
             if ((a.type === 'land_home' || a.type === 'land_rental') && shoukiboAssetStatus[a.id]) {
               const st = shoukiboAssetStatus[a.id];
               if (st.applied && st.reduction > 0) {
@@ -1311,13 +1308,22 @@
           }
         });
 
+        const netBeforeExempt = Math.max(0, grossAssets - debts);
+        netEstateBeforeExemptions += netBeforeExempt;
         totalShoukiboReduction += shoukiboReduction;
-        // 相続放棄した者は相続人ではないため、生命保険金を取得しても非課税枠（500万円×法定相続人数）の適用対象外（相基通12-8）
-        const insuranceExemptForHeir = totalInsurance > 0 && h.isStatutoryHeir && !h.isRenounced
-          ? Math.floor(actualInsuranceExemption * (insurance / totalInsurance))
+
+        // 相続放棄した者・相続人以外の受遺者は非課税枠（500万円×法定相続人数）の適用対象外（相基通12-8）
+        const insuranceExemptForHeir = eligibleInsuranceTotal > 0 && h.isStatutoryHeir && !h.isRenounced
+          ? Math.floor(actualInsuranceExemption * (insurance / eligibleInsuranceTotal))
+          : 0;
+        const retirementExemptForHeir = eligibleRetirementTotal > 0 && h.isStatutoryHeir && !h.isRenounced
+          ? Math.floor(actualRetirementExemption * (retirement / eligibleRetirementTotal))
           : 0;
 
-        const taxableAcquisition = Math.max(0, grossAssets - debts - shoukiboReduction - insuranceExemptForHeir);
+        totalInsuranceReduction += insuranceExemptForHeir;
+        totalRetirementReduction += retirementExemptForHeir;
+
+        const taxableAcquisition = Math.max(0, netBeforeExempt - shoukiboReduction - insuranceExemptForHeir - retirementExemptForHeir);
         return {
           ...h,
           ownedAssets,
@@ -1327,6 +1333,7 @@
           shoukiboApplied,
           shoukiboNotes,
           insuranceExemptForHeir,
+          retirementExemptForHeir,
           taxableAcquisition,
           taxAmount: 0
         };
@@ -1396,9 +1403,11 @@
         statutoryCount,
         basicDeduction,
         insuranceExemptionLimit,
+        retirementExemptionLimit,
         netEstateBeforeExemptions,
         totalShoukiboReduction,
-        actualInsuranceExemption,
+        actualInsuranceExemption: totalInsuranceReduction,
+        actualRetirementExemption: totalRetirementReduction,
         taxableBase,
         finalTotalTax,
         heirDetails
@@ -2137,6 +2146,27 @@
       setTextById('summary-total-tax', result.finalTotalTax.toLocaleString());
       setTextById('summary-net-estate', `${result.netEstateBeforeExemptions.toLocaleString()} 万円`);
       setTextById('summary-shoukibo', `▲ ${result.totalShoukiboReduction.toLocaleString()} 万円`);
+
+      const insRow = document.getElementById('summary-insurance-row');
+      if (insRow) {
+        if (result.actualInsuranceExemption > 0) {
+          insRow.classList.remove('hidden');
+          setTextById('summary-insurance-exempt', `▲ ${result.actualInsuranceExemption.toLocaleString()} 万円`);
+        } else {
+          insRow.classList.add('hidden');
+        }
+      }
+
+      const retRow = document.getElementById('summary-retirement-row');
+      if (retRow) {
+        if (result.actualRetirementExemption > 0) {
+          retRow.classList.remove('hidden');
+          setTextById('summary-retirement-exempt', `▲ ${result.actualRetirementExemption.toLocaleString()} 万円`);
+        } else {
+          retRow.classList.add('hidden');
+        }
+      }
+
       setTextById('summary-basic-deduction', `▲ ${result.basicDeduction.toLocaleString()} 万円`);
       setTextById('summary-taxable-base', `${result.taxableBase.toLocaleString()} 万円`);
 
@@ -3532,8 +3562,10 @@
                   <div class="text-[10px] text-indigo-200 font-bold">今回の相続税 合計目安</div>
                   <div class="text-xl font-black mt-0.5">${result.finalTotalTax.toLocaleString()} <span class="text-xs font-bold">万円</span></div>
                   <div class="mt-1.5 pt-1.5 border-t border-white/20 space-y-0.5 text-[10px]">
-                    <div class="flex justify-between"><span>正味遺産総額</span><span class="font-bold">${result.netEstateBeforeExemptions.toLocaleString()} 万円</span></div>
+                    <div class="flex justify-between"><span>正味遺産総額（配分済）</span><span class="font-bold">${result.netEstateBeforeExemptions.toLocaleString()} 万円</span></div>
                     <div class="flex justify-between text-emerald-300"><span>小規模宅地特例減額</span><span class="font-bold">▲ ${result.totalShoukiboReduction.toLocaleString()} 万円</span></div>
+                    ${result.actualInsuranceExemption > 0 ? `<div class="flex justify-between text-amber-300"><span>生命保険金 非課税控除</span><span class="font-bold">▲ ${result.actualInsuranceExemption.toLocaleString()} 万円</span></div>` : ''}
+                    ${result.actualRetirementExemption > 0 ? `<div class="flex justify-between text-amber-300"><span>死亡退職金 非課税控除</span><span class="font-bold">▲ ${result.actualRetirementExemption.toLocaleString()} 万円</span></div>` : ''}
                     <div class="flex justify-between text-indigo-200"><span>基礎控除額</span><span class="font-bold">▲ ${result.basicDeduction.toLocaleString()} 万円</span></div>
                     <div class="flex justify-between pt-0.5 border-t border-white/15"><span>課税遺産総額</span><span class="font-bold">${result.taxableBase.toLocaleString()} 万円</span></div>
                   </div>
