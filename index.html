@@ -3521,7 +3521,9 @@
               <div id="left-diagram-box" class="col-span-8 border border-slate-300 rounded-xl p-2 bg-slate-50/30 flex flex-col overflow-hidden">
                 <div class="text-[10px] font-extrabold text-slate-800 mb-1 border-b border-slate-200 pb-0.5 shrink-0">■ 相続関係 ＆ 遺産配分プラン（左→右 世代進行）</div>
                 <div id="print-tree-wrapper" class="flex-1 min-h-0 flex justify-center items-center overflow-hidden w-full">
-                  ${treeInner}
+                  <div id="print-tree-scale-box" class="inline-block">
+                    ${treeInner}
+                  </div>
                 </div>
               </div>
 
@@ -3578,10 +3580,17 @@
             function fitProposalToA4Landscape() {
               const sheet = document.getElementById('a4-landscape-sheet');
               const wrapper = document.getElementById('print-tree-wrapper');
+              const scaleBox = document.getElementById('print-tree-scale-box');
               const rightBox = document.getElementById('right-summary-box');
-              if (!sheet || !wrapper || !wrapper.firstElementChild) return;
+              if (!sheet || !wrapper || !scaleBox || !scaleBox.firstElementChild) return;
 
-              const root = wrapper.firstElementChild;
+              const root = scaleBox.firstElementChild;
+              scaleBox.style.transform = 'none';
+              root.style.position = 'relative';
+              root.style.transform = 'none';
+              root.style.width = 'max-content';
+              root.style.gap = '28px';
+
               root.querySelectorAll('.gen-drop-zone').forEach(zone => {
                 if (zone.querySelectorAll('[data-heir-id]').length === 0) {
                   zone.style.display = 'none';
@@ -3596,15 +3605,14 @@
               const oldSvg = root.querySelector('#tree-connector-svg');
               if (oldSvg) oldSvg.remove();
 
-              root.style.transform = 'none';
-              root.style.width = 'auto';
-              root.style.gap = '28px';
-
-              const width = root.scrollWidth;
-              const height = root.scrollHeight;
+              // レイアウト確定後に等倍座標でSVGを描画
+              void root.offsetWidth;
+              const width = Math.round(root.scrollWidth);
+              const height = Math.round(root.scrollHeight);
               if (width > 0 && height > 0) {
                 const svgNS = 'http://www.w3.org/2000/svg';
                 const svg = document.createElementNS(svgNS, 'svg');
+                svg.id = 'tree-connector-svg';
                 svg.setAttribute('width', width);
                 svg.setAttribute('height', height);
                 svg.style.position = 'absolute';
@@ -3777,6 +3785,7 @@
                 root.insertBefore(svg, root.firstChild);
               }
 
+              // SVG描画完了後に外側ラッパーだけをA4枠内に縮小フィットさせる
               const availW = Math.max(200, wrapper.clientWidth - 8);
               const availH = Math.max(200, wrapper.clientHeight - 8);
               const scaleW = width > availW ? availW / width : 1;
@@ -3784,8 +3793,8 @@
               const autoScale = Math.min(1, scaleW, scaleH);
 
               if (autoScale < 1) {
-                root.style.transform = 'scale(' + autoScale + ')';
-                root.style.transformOrigin = 'center center';
+                scaleBox.style.transform = 'scale(' + autoScale + ')';
+                scaleBox.style.transformOrigin = 'center center';
               }
 
               if (rightBox && rightBox.scrollHeight > rightBox.clientHeight && rightBox.clientHeight > 0) {
