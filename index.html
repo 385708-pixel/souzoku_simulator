@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>相続税ビジュアルシミュレーター＆登記用相続関係説明図</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&family=Shippori+Mincho:wght@500;700&display=swap" rel="stylesheet">
   <style>
     body {
@@ -57,13 +58,19 @@
 
   <!-- ヘッダー -->
   <header class="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30 shadow-sm no-print">
-    <div class="flex items-center gap-2 shrink-0">
+    <div class="flex items-center gap-2.5 shrink-0">
       <h1 class="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
         相続税シミュレーター
       </h1>
+      <span id="save-status-badge" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600" title="自動保存ステータス">
+        💾 ブラウザ自動保存済
+      </span>
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
+      <button type="button" onclick="openStorageModal()" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-300 transition">
+        ☁️ 保存 / 読込（Googleドライブ）
+      </button>
       <button type="button" id="toggle-wide-btn" onclick="toggleWideMode()" class="w-[175px] text-center px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs border border-indigo-200 transition">
         ↔ 関係図を全画面表示
       </button>
@@ -350,11 +357,110 @@
     </div>
   </div>
 
+  <!-- モーダル4：案件データ保存・読込 ＆ Googleドライブ自動保存モーダル -->
+  <div id="storage-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-300 overflow-hidden">
+      <div class="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
+        <div>
+          <h3 class="font-extrabold text-slate-900 text-sm">☁️ 案件データの保存・読込 ＆ Googleドライブ自動保存</h3>
+          <p class="text-[11px] text-slate-500">ブラウザ自動保存・JSONファイル入出力・Googleドライブ専用フォルダへの自動同期に対応しています。</p>
+        </div>
+        <button type="button" onclick="closeStorageModal()" class="text-slate-400 hover:text-slate-600 font-bold px-2 py-1">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 text-xs flex-1">
+        <!-- 1. Google ドライブ連携・自動保存セクション -->
+        <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-extrabold text-indigo-950 flex items-center gap-1.5">
+              <span>📁 Googleドライブ自動保存（`drive.file` 安全スコープ）</span>
+            </div>
+            <span id="gdrive-conn-badge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">未接続</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <div class="sm:col-span-8">
+              <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Google Cloud OAuth 2.0 クライアントID</label>
+              <input id="gdrive-client-id" type="text" onchange="saveGDriveClientId(this.value)" placeholder="例：1234567890-xxxx.apps.googleusercontent.com" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="sm:col-span-4 flex items-end gap-1.5 pt-3.5">
+              <button type="button" id="gdrive-auth-btn" onclick="connectGoogleDrive()" class="w-full py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] shadow-2xs transition">
+                Googleで接続
+              </button>
+              <button type="button" id="gdrive-signout-btn" onclick="disconnectGoogleDrive()" class="hidden py-1.5 px-2.5 rounded-lg bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-300 font-bold text-[11px] transition">
+                解除
+              </button>
+            </div>
+          </div>
+
+          <div id="gdrive-connected-panel" class="hidden space-y-2 pt-2 border-t border-indigo-200/70">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="flex items-center gap-1.5 font-bold text-indigo-900 cursor-pointer">
+                <input id="gdrive-autosave-toggle" type="checkbox" checked onchange="toggleGDriveAutoSave(this.checked)" class="rounded text-indigo-600">
+                <span>編集時にGoogleドライブへ自動上書き保存する</span>
+              </label>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="saveCurrentCaseToGoogleDrive(true)" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition">
+                  ☁️ 新規ファイルとして保存
+                </button>
+                <button type="button" onclick="refreshGoogleDriveFiles()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] transition">
+                  🔄 一覧更新
+                </button>
+              </div>
+            </div>
+            <div id="gdrive-file-list" class="max-h-40 overflow-y-auto space-y-1 bg-white rounded-lg border border-indigo-100 p-2">
+              <div class="text-[11px] text-slate-400 text-center py-2">「一覧更新」を押すとGoogleドライブ上の案件が表示されます</div>
+            </div>
+          </div>
+          <p class="text-[10px] text-slate-500 leading-relaxed">
+            ※ 本アプリが作成した専用フォルダ「相続税シミュレーター案件データ」内のファイルのみにアクセスし、ドライブ内の他ファイルには一切アクセスしません。
+          </p>
+        </div>
+
+        <!-- 2. ローカルJSONファイル入出力 -->
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-slate-900">💻 PC・端末へファイル保存 / 読込（JSON形式）</div>
+            <div class="text-[10px] text-slate-500">顧客フォルダへの保管や別PCへのデータ移行に利用できます。</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="exportCaseToJsonFile()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] transition">
+              ⬇️ JSONファイル保存
+            </button>
+            <label class="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 font-bold text-[11px] cursor-pointer transition">
+              ⬆️ JSONファイル読込
+              <input type="file" accept=".json,application/json" onchange="importCaseFromJsonFile(event)" class="hidden">
+            </label>
+          </div>
+        </div>
+
+        <!-- 3. ブラウザ内保存済み案件一覧 -->
+        <div class="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="font-extrabold text-slate-900">🗂️ このブラウザに保存済みの案件一覧</div>
+            <button type="button" onclick="createNewBrowserCase()" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px] transition">
+              ＋ 新規案件を作成
+            </button>
+          </div>
+          <div id="browser-case-list" class="max-h-44 overflow-y-auto space-y-1.5">
+            <!-- JSで動的生成 -->
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button type="button" onclick="closeStorageModal()" class="px-4 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold">閉じる</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     // ==========================================
     // 1. アプリケーション状態管理
     // ==========================================
     let state = {
+      caseId: 'case_default',
+      gdriveFileId: null,
       decedent: {
         name: '山田 太郎',
         birthDate: '昭和15年3月10日',
@@ -1323,6 +1429,7 @@
       renderUnassignedPool(result);
       renderFormalFamilyTree(result);
       renderTaxSummary(result);
+      scheduleAutoSave();
 
       requestAnimationFrame(() => drawFamilyTreeConnectors());
     }
@@ -3783,7 +3890,418 @@
       drawFamilyTreeConnectors();
     });
 
+    // ==========================================
+    // 6. ブラウザ自動保存・JSON入出力・Googleドライブ自動保存エンジン
+    // ==========================================
+    const STORAGE_KEY_CASES = 'inheritance_sim_cases_v1';
+    const STORAGE_KEY_ACTIVE_ID = 'inheritance_sim_active_case_id_v1';
+    const STORAGE_KEY_GDRIVE_CLIENT_ID = 'inheritance_sim_gdrive_client_id_v1';
+    const GDRIVE_FOLDER_NAME = '相続税シミュレーター案件データ';
+    const GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+    let gdriveState = {
+      clientId: '',
+      accessToken: null,
+      tokenClient: null,
+      folderId: null,
+      autoSaveEnabled: true,
+      saveTimer: null
+    };
+
+    function getSerializableState() {
+      return {
+        caseId: state.caseId || 'case_default',
+        gdriveFileId: state.gdriveFileId || null,
+        decedent: state.decedent,
+        spouseInfo: state.spouseInfo,
+        hasSpouse: state.hasSpouse,
+        relatives: state.relatives,
+        assets: state.assets,
+        manualOrderCategories: state.manualOrderCategories || {},
+        treeZoom: state.treeZoom || 1,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    function applyLoadedState(data) {
+      if (!data || !data.decedent) return false;
+      state.caseId = data.caseId || ('case_' + Date.now());
+      state.gdriveFileId = data.gdriveFileId || null;
+      state.decedent = data.decedent;
+      state.spouseInfo = data.spouseInfo || state.spouseInfo;
+      state.hasSpouse = typeof data.hasSpouse === 'boolean' ? data.hasSpouse : true;
+      state.relatives = Array.isArray(data.relatives) ? data.relatives : [];
+      state.assets = Array.isArray(data.assets) ? data.assets : [];
+      state.manualOrderCategories = data.manualOrderCategories || {};
+      state.selectedAssetId = null;
+      state.treeZoom = data.treeZoom || 1;
+      return true;
+    }
+
+    function loadBrowserCasesMap() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_CASES);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveToBrowserStorage() {
+      try {
+        const cases = loadBrowserCasesMap();
+        const payload = getSerializableState();
+        cases[payload.caseId] = payload;
+        localStorage.setItem(STORAGE_KEY_CASES, JSON.stringify(cases));
+        localStorage.setItem(STORAGE_KEY_ACTIVE_ID, payload.caseId);
+        updateSaveStatusBadge();
+      } catch (e) {
+        console.warn('Browser storage save failed:', e);
+      }
+    }
+
+    function updateSaveStatusBadge(customText = null) {
+      const badge = document.getElementById('save-status-badge');
+      if (!badge) return;
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      if (customText) {
+        badge.textContent = customText;
+        return;
+      }
+      if (gdriveState.accessToken && gdriveState.autoSaveEnabled) {
+        badge.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700';
+        badge.textContent = `☁️ Googleドライブ自動保存済 (${timeStr})`;
+      } else {
+        badge.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600';
+        badge.textContent = `💾 自動保存済 (${timeStr})`;
+      }
+    }
+
+    function scheduleAutoSave() {
+      saveToBrowserStorage();
+      if (gdriveState.accessToken && gdriveState.autoSaveEnabled) {
+        updateSaveStatusBadge('☁️ Googleドライブ同期待機中...');
+        if (gdriveState.saveTimer) clearTimeout(gdriveState.saveTimer);
+        gdriveState.saveTimer = setTimeout(() => {
+          saveCurrentCaseToGoogleDrive(false);
+        }, 2500);
+      }
+    }
+
+    function openStorageModal() {
+      const modal = document.getElementById('storage-modal');
+      if (!modal) return;
+      const cidInput = document.getElementById('gdrive-client-id');
+      if (cidInput) cidInput.value = gdriveState.clientId || '';
+      renderBrowserCaseList();
+      modal.classList.remove('hidden');
+      if (gdriveState.accessToken) {
+        refreshGoogleDriveFiles();
+      }
+    }
+
+    function closeStorageModal() {
+      const modal = document.getElementById('storage-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function renderBrowserCaseList() {
+      const listEl = document.getElementById('browser-case-list');
+      if (!listEl) return;
+      const cases = Object.values(loadBrowserCasesMap()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      if (cases.length === 0) {
+        listEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-3">保存済みの案件はありません</div>`;
+        return;
+      }
+      listEl.innerHTML = cases.map(c => {
+        const isCurrent = c.caseId === state.caseId;
+        const dt = c.updatedAt ? new Date(c.updatedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+        return `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg border ${isCurrent ? 'border-indigo-400 bg-indigo-50/50' : 'border-slate-200 bg-slate-50/40'}">
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 truncate">
+                被相続人：${c.decedent?.name || '名称未設定'}
+                ${isCurrent ? '<span class="ml-1 px-1.5 py-0.2 rounded bg-indigo-600 text-white text-[9px]">編集中</span>' : ''}
+                ${c.gdriveFileId ? '<span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px]">☁️ Drive連携済</span>' : ''}
+              </div>
+              <div class="text-[10px] text-slate-500">更新: ${dt} ／ 親族数: ${(c.relatives?.length || 0) + (c.hasSpouse ? 1 : 0)}名</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              ${!isCurrent ? `<button type="button" onclick="switchBrowserCase('${c.caseId}')" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px]">開く</button>` : ''}
+              <button type="button" onclick="deleteBrowserCase('${c.caseId}')" class="px-2 py-1 rounded bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 font-bold text-[10px]">削除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function switchBrowserCase(caseId) {
+      const cases = loadBrowserCasesMap();
+      if (!cases[caseId]) return;
+      if (applyLoadedState(cases[caseId])) {
+        localStorage.setItem(STORAGE_KEY_ACTIVE_ID, caseId);
+        renderAll();
+        renderBrowserCaseList();
+        showToast(`案件「${state.decedent.name}」を読み込みました`);
+      }
+    }
+
+    function deleteBrowserCase(caseId) {
+      const cases = loadBrowserCasesMap();
+      delete cases[caseId];
+      localStorage.setItem(STORAGE_KEY_CASES, JSON.stringify(cases));
+      renderBrowserCaseList();
+      showToast('ブラウザ内の案件データを削除しました');
+    }
+
+    function createNewBrowserCase() {
+      state.caseId = 'case_' + Date.now();
+      state.gdriveFileId = null;
+      resetToSample();
+      renderBrowserCaseList();
+      showToast('新しい案件を作成しました');
+    }
+
+    function exportCaseToJsonFile() {
+      const payload = getSerializableState();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      a.href = url;
+      a.download = `${state.decedent.name || '相続案件'}_シミュレーション_${dateTag}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('JSONファイルを保存しました');
+    }
+
+    function importCaseFromJsonFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          parsed.caseId = 'case_' + Date.now();
+          parsed.gdriveFileId = null;
+          if (applyLoadedState(parsed)) {
+            renderAll();
+            renderBrowserCaseList();
+            showToast(`「${state.decedent.name}」のデータを読み込みました`);
+          } else {
+            showToast('無効なデータ形式です');
+          }
+        } catch (err) {
+          showToast('JSONファイルの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // --- Google Drive API v3 連携 ---
+    function saveGDriveClientId(val) {
+      gdriveState.clientId = (val || '').trim();
+      localStorage.setItem(STORAGE_KEY_GDRIVE_CLIENT_ID, gdriveState.clientId);
+    }
+
+    function toggleGDriveAutoSave(enabled) {
+      gdriveState.autoSaveEnabled = enabled;
+      updateSaveStatusBadge();
+    }
+
+    function connectGoogleDrive() {
+      const cidInput = document.getElementById('gdrive-client-id');
+      const clientId = (cidInput ? cidInput.value : gdriveState.clientId).trim();
+      if (!clientId) {
+        showToast('Google Cloud の OAuth クライアントIDを入力してください');
+        return;
+      }
+      saveGDriveClientId(clientId);
+
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        showToast('Google認証ライブラリの読込中です。数秒後にもう一度お試しください');
+        return;
+      }
+
+      gdriveState.tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: GDRIVE_SCOPE,
+        callback: async (tokenResponse) => {
+          if (tokenResponse && tokenResponse.access_token) {
+            gdriveState.accessToken = tokenResponse.access_token;
+            document.getElementById('gdrive-conn-badge').textContent = '接続中';
+            document.getElementById('gdrive-conn-badge').className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold';
+            document.getElementById('gdrive-connected-panel').classList.remove('hidden');
+            document.getElementById('gdrive-signout-btn').classList.remove('hidden');
+            updateSaveStatusBadge();
+            showToast('Googleドライブに接続しました');
+            await ensureGDriveFolder();
+            await refreshGoogleDriveFiles();
+          }
+        }
+      });
+      gdriveState.tokenClient.requestAccessToken({ prompt: 'consent' });
+    }
+
+    function disconnectGoogleDrive() {
+      if (gdriveState.accessToken && window.google && google.accounts && google.accounts.oauth2) {
+        google.accounts.oauth2.revoke(gdriveState.accessToken);
+      }
+      gdriveState.accessToken = null;
+      gdriveState.folderId = null;
+      document.getElementById('gdrive-conn-badge').textContent = '未接続';
+      document.getElementById('gdrive-conn-badge').className = 'px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold';
+      document.getElementById('gdrive-connected-panel').classList.add('hidden');
+      document.getElementById('gdrive-signout-btn').classList.add('hidden');
+      updateSaveStatusBadge();
+      showToast('Googleドライブ連携を解除しました');
+    }
+
+    async function gdriveFetch(url, options = {}) {
+      const headers = Object.assign({}, options.headers || {}, {
+        'Authorization': `Bearer ${gdriveState.accessToken}`
+      });
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        disconnectGoogleDrive();
+        throw new Error('Google認証の有効期限が切れました。再接続してください');
+      }
+      if (!res.ok) throw new Error(`Google Drive API Error (${res.status})`);
+      return res;
+    }
+
+    async function ensureGDriveFolder() {
+      if (gdriveState.folderId) return gdriveState.folderId;
+      const q = encodeURIComponent(`name='${GDRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+      const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`);
+      const data = await res.json();
+      if (data.files && data.files.length > 0) {
+        gdriveState.folderId = data.files[0].id;
+        return gdriveState.folderId;
+      }
+      const createRes = await gdriveFetch('https://www.googleapis.com/drive/v3/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: GDRIVE_FOLDER_NAME,
+          mimeType: 'application/vnd.google-apps.folder'
+        })
+      });
+      const created = await createRes.json();
+      gdriveState.folderId = created.id;
+      return gdriveState.folderId;
+    }
+
+    async function saveCurrentCaseToGoogleDrive(forceNewFile = false) {
+      if (!gdriveState.accessToken) return;
+      try {
+        updateSaveStatusBadge('☁️ Googleドライブへ保存中...');
+        const folderId = await ensureGDriveFolder();
+        const payload = getSerializableState();
+        const fileName = `${state.decedent.name || '相続案件'}_相続シミュレーション.json`;
+
+        const boundary = '-------314159265358979323846';
+        const metadata = forceNewFile || !state.gdriveFileId
+          ? { name: fileName, mimeType: 'application/json', parents: [folderId] }
+          : { name: fileName, mimeType: 'application/json' };
+
+        const multipartBody =
+          `--${boundary}\r\n` +
+          `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+          `${JSON.stringify(metadata)}\r\n` +
+          `--${boundary}\r\n` +
+          `Content-Type: application/json\r\n\r\n` +
+          `${JSON.stringify(payload, null, 2)}\r\n` +
+          `--${boundary}--`;
+
+        const isUpdate = !forceNewFile && !!state.gdriveFileId;
+        const url = isUpdate
+          ? `https://www.googleapis.com/upload/drive/v3/files/${state.gdriveFileId}?uploadType=multipart&fields=id,name,modifiedTime`
+          : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime`;
+
+        const res = await gdriveFetch(url, {
+          method: isUpdate ? 'PATCH' : 'POST',
+          headers: { 'Content-Type': `multipart/related; boundary="${boundary}"` },
+          body: multipartBody
+        });
+        const savedFile = await res.json();
+        state.gdriveFileId = savedFile.id;
+        saveToBrowserStorage();
+        updateSaveStatusBadge();
+        if (forceNewFile) {
+          showToast(`Googleドライブに「${savedFile.name}」を保存しました`);
+          await refreshGoogleDriveFiles();
+        }
+      } catch (err) {
+        updateSaveStatusBadge('⚠️ Googleドライブ保存エラー');
+        showToast(err.message || 'Googleドライブへの保存に失敗しました');
+      }
+    }
+
+    async function refreshGoogleDriveFiles() {
+      const listEl = document.getElementById('gdrive-file-list');
+      if (!gdriveState.accessToken || !listEl) return;
+      listEl.innerHTML = `<div class="text-[11px] text-slate-500 text-center py-2">読み込み中...</div>`;
+      try {
+        const folderId = await ensureGDriveFolder();
+        const q = encodeURIComponent(`'${folderId}' in parents and mimeType='application/json' and trashed=false`);
+        const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id,name,modifiedTime)`);
+        const data = await res.json();
+        const files = data.files || [];
+        if (files.length === 0) {
+          listEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2">Googleドライブ内の案件データはまだありません</div>`;
+          return;
+        }
+        listEl.innerHTML = files.map(f => {
+          const dt = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString('ja-JP') : '';
+          const isCurrent = f.id === state.gdriveFileId;
+          return `
+            <div class="flex items-center justify-between gap-2 p-1.5 rounded border ${isCurrent ? 'border-emerald-400 bg-emerald-50/60' : 'border-slate-200'}">
+              <div class="min-w-0">
+                <div class="font-bold text-slate-800 truncate">${f.name}</div>
+                <div class="text-[9px] text-slate-500">更新: ${dt}</div>
+              </div>
+              <button type="button" onclick="loadCaseFromGoogleDrive('${f.id}')" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] shrink-0">
+                読込
+              </button>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        listEl.innerHTML = `<div class="text-[11px] text-rose-600 text-center py-2">${err.message}</div>`;
+      }
+    }
+
+    async function loadCaseFromGoogleDrive(fileId) {
+      if (!gdriveState.accessToken) return;
+      try {
+        const res = await gdriveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+        const data = await res.json();
+        data.gdriveFileId = fileId;
+        if (applyLoadedState(data)) {
+          renderAll();
+          renderBrowserCaseList();
+          await refreshGoogleDriveFiles();
+          showToast(`Googleドライブから「${state.decedent.name}」を読み込みました`);
+        }
+      } catch (err) {
+        showToast('Googleドライブからの読み込みに失敗しました');
+      }
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
+      gdriveState.clientId = localStorage.getItem(STORAGE_KEY_GDRIVE_CLIENT_ID) || '';
+      const activeId = localStorage.getItem(STORAGE_KEY_ACTIVE_ID);
+      const cases = loadBrowserCasesMap();
+      if (activeId && cases[activeId] && applyLoadedState(cases[activeId])) {
+        toggleAssetFields();
+        renderAll();
+        return;
+      }
       state.assets = getSampleAssets();
       toggleAssetFields();
       renderAll();
