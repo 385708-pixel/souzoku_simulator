@@ -1,0 +1,3793 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>相続税ビジュアルシミュレーター＆登記用相続関係説明図</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&family=Shippori+Mincho:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+    }
+    .font-mincho {
+      font-family: 'Shippori Mincho', 'Yu Mincho', serif;
+    }
+    .drop-zone.drag-over {
+      border-color: #4f46e5 !important;
+      background-color: rgba(238, 242, 255, 0.85) !important;
+      transform: scale(1.01);
+    }
+    .slot-highlight {
+      border-color: #6366f1 !important;
+      background-color: rgba(238, 242, 255, 0.65) !important;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+    }
+    .drop-insert-before {
+      box-shadow: 0 -4px 0 0 #2563eb, 0 0 0 2px rgba(37, 99, 235, 0.25) !important;
+      border-top-color: #2563eb !important;
+    }
+    .drop-insert-after {
+      box-shadow: 0 4px 0 0 #2563eb, 0 0 0 2px rgba(37, 99, 235, 0.25) !important;
+      border-bottom-color: #2563eb !important;
+    }
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 10mm;
+      }
+      .no-print {
+        display: none !important;
+      }
+      body {
+        background: #ffffff !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+      main, #center-pane, #right-pane, #formal-family-tree {
+        overflow: visible !important;
+        height: auto !important;
+        max-height: none !important;
+        display: block !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen overflow-hidden flex flex-col">
+
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30 shadow-sm no-print">
+    <div class="flex items-center gap-2 shrink-0">
+      <h1 class="text-sm sm:text-base font-extrabold text-slate-900 leading-tight">
+        相続税シミュレーター
+      </h1>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <button type="button" id="toggle-wide-btn" onclick="toggleWideMode()" class="w-[175px] text-center px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs border border-indigo-200 transition">
+        ↔ 関係図を全画面表示
+      </button>
+      <button type="button" onclick="openRegistryModal()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 transition">
+        📝 登記用一括編集（本籍・住所・生年月日）
+      </button>
+      <button type="button" onclick="openOfficialPreviewModal()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition">
+        📜 登記用 相続関係説明図プレビュー
+      </button>
+      <button type="button" onclick="printProposalSheet()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition">
+        🖨️ 提案シート印刷 / PDF保存
+      </button>
+      <button type="button" onclick="resetToSample()" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 text-xs border border-slate-200 transition" title="初期サンプル状態に戻す">
+        初期化
+      </button>
+    </div>
+  </header>
+
+  <!-- メイン2ペインレイアウト（左：独立スクロールの相続関係説明図 / 右：常に画面内に固定される未配分の遺産プール＆税額） -->
+  <main id="main-layout" class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 max-w-[1920px] w-full mx-auto overflow-hidden">
+
+    <!-- 左メインキャンバス：正式相続人関係図（内部のみ横・縦スクロール） -->
+    <section id="center-pane" class="lg:col-span-8 xl:col-span-9 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
+
+      <!-- 相続関係説明図（世代階層ツリー＆ドロップゾーン） -->
+      <div class="flex-1 min-h-0 flex flex-col bg-white rounded-2xl border border-slate-200 p-4 shadow-sm overflow-hidden">
+        <div class="pb-3 mb-3 border-b border-slate-200 shrink-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm font-extrabold text-slate-900">
+                被相続人 <span id="tree-title-name" class="text-indigo-700">山田 太郎</span> 相続関係説明図 ＆ 遺産配分
+              </h2>
+              <span class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
+                法定相続人: <span id="statutory-heir-count">3</span>人 ／ 基礎控除: <span id="basic-deduction-display">4,800</span>万円
+              </span>
+            </div>
+
+            <!-- 関係図内クイック人追加バー（通常時・全画面時で統一位置に固定） -->
+            <div class="flex items-center gap-1.5 text-xs shrink-0 no-print">
+              <div class="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 mr-1" title="表示倍率の変更">
+                <button type="button" onclick="setTreeZoom(0.75)" id="zoom-btn-0.75" class="px-2 py-1 rounded-md text-[11px] font-bold text-slate-600 hover:bg-white transition">75%</button>
+                <button type="button" onclick="setTreeZoom(0.9)" id="zoom-btn-0.9" class="px-2 py-1 rounded-md text-[11px] font-bold text-slate-600 hover:bg-white transition">90%</button>
+                <button type="button" onclick="setTreeZoom(1)" id="zoom-btn-1" class="px-2 py-1 rounded-md text-[11px] font-bold bg-white text-indigo-700 shadow-2xs transition">100%</button>
+              </div>
+              <select id="add-heir-category" class="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <optgroup label="配偶者">
+                  <option value="spouse">配偶者（妻・夫）</option>
+                </optgroup>
+                <optgroup label="第1順位・直系卑属">
+                  <option value="child" selected>子（長男・次男・長女等）</option>
+                  <option value="grandchild">孫（代襲相続・孫養子・受遺者）</option>
+                </optgroup>
+                <optgroup label="第2順位・直系尊属">
+                  <option value="parent">父母（直系尊属）</option>
+                </optgroup>
+                <optgroup label="第3順位・傍系血族">
+                  <option value="sibling">兄弟姉妹（兄・弟・姉・妹）</option>
+                  <option value="nephew_niece">甥・姪（代襲相続・受遺者）</option>
+                </optgroup>
+                <optgroup label="その他親族（6親等内血族・3親等内姻族）">
+                  <option value="uncle_aunt">おじ・おば（叔父・叔母・伯父・伯母）</option>
+                  <option value="cousin">いとこ（従兄弟・従姉妹）</option>
+                  <option value="second_cousin">はとこ（再従兄弟・再従姉妹）</option>
+                  <option value="in_law">姻族（子の配偶者・配偶者の親等）</option>
+                </optgroup>
+                <optgroup label="親族以外（特別縁故者・受遺者）">
+                  <option value="other">他人（友人・内縁の妻・法人・寄付先等）</option>
+                </optgroup>
+              </select>
+              <button type="button" onclick="addRelativeOrOther()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold px-3 py-1.5 rounded-lg text-xs shrink-0 transition">
+                ＋ 人を追加
+              </button>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1">
+            空枠クリック（または右上のプルダウン）で人を追加、カード上部ドラッグで続柄移動、人の情報クリックで詳細編集ができます。
+          </p>
+        </div>
+
+        <div id="formal-family-tree" class="flex-1 min-h-0 w-full overflow-auto pb-4">
+          <!-- JSで線連結スロット型4世代ツリーを動的生成 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 右ペイン：未配分の遺産プール（上部固定） ＆ リアルタイム相続税額（下部スクロール） -->
+    <aside id="right-pane" class="lg:col-span-4 xl:col-span-3 flex flex-col gap-3 min-h-0 h-full overflow-y-auto pr-0.5">
+
+      <!-- 1. 未配分財産プール（横スクロールしても常に画面右側に固定表示） -->
+      <div
+        ondragover="handleZoneDragOver(event)"
+        ondragleave="handleZoneDragLeave(event)"
+        ondrop="handleZoneDrop(event, 'unassigned')"
+        class="drop-zone bg-white rounded-2xl border-2 border-dashed border-slate-300 p-3 shadow-sm transition shrink-0"
+      >
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-extrabold text-slate-800">📦 未配分の遺産プール</span>
+            <span id="unassigned-count" class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">1件</span>
+          </div>
+          <button type="button" onclick="toggleAddAssetForm()" id="toggle-add-asset-btn" class="px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] transition no-print">
+            ＋ 財産追加
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-500 mb-2 no-print">
+          左の関係図の相続人枠へドラッグ＆ドロップ（またはクリック選択→枠クリック）で配分できます。
+        </p>
+
+        <!-- コンパクト財産追加フォーム -->
+        <form id="add-asset-form" onsubmit="handleAddAsset(event)" class="hidden mb-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs no-print">
+          <div class="grid grid-cols-2 gap-1.5">
+            <select id="asset-type" onchange="toggleAssetFields()" class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="land_home">🏠 自宅土地（居住用80%減）</option>
+              <option value="land_rental">🏘️ 貸付事業用宅地（50%減）</option>
+              <option value="land_other">🏢 その他不動産（特例外）</option>
+              <option value="cash">🏦 現預金</option>
+              <option value="stock">📈 有価証券</option>
+              <option value="insurance">🛡️ 生命保険金</option>
+              <option value="other_asset">💎 その他財産</option>
+              <option value="debt">🧾 債務・葬式費用</option>
+            </select>
+            <div class="flex items-center gap-1">
+              <input type="number" id="asset-amount" min="1" step="1" required placeholder="金額" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] text-right focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <span class="text-[10px] text-slate-600 font-semibold shrink-0">万円</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input type="text" id="asset-name" placeholder="名称（例：〇〇アパート敷地）" class="flex-1 min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <div id="asset-area-wrapper" class="flex items-center gap-1 shrink-0">
+              <input type="number" id="asset-area" min="1" step="1" placeholder="地積" class="w-14 rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px] text-right focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <span class="text-[10px] text-slate-600">㎡</span>
+            </div>
+            <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px] shrink-0 transition">
+              追加
+            </button>
+          </div>
+        </form>
+
+        <div id="unassigned-pool" class="grid grid-cols-1 gap-2 max-h-[260px] overflow-y-auto pr-0.5">
+          <!-- JSで動的生成 -->
+        </div>
+      </div>
+
+      <!-- 2. リアルタイム相続税額・特例インジケーター -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 flex flex-col justify-between space-y-3">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+              📊 リアルタイム相続税シミュレーション
+            </h2>
+            <button type="button" onclick="togglePane('right')" class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold no-print" title="右パネルを閉じる">
+              ✕
+            </button>
+          </div>
+
+          <!-- 合計税額ハイライト -->
+          <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl p-3.5 shadow-md">
+            <div class="text-[11px] text-indigo-200 font-medium">今回の相続税 合計目安</div>
+            <div class="flex items-baseline gap-1 mt-0.5">
+              <span id="summary-total-tax" class="text-2xl sm:text-3xl font-black tracking-tight text-white">0</span>
+              <span class="text-sm font-bold text-indigo-200">万円</span>
+            </div>
+            <div class="mt-2.5 pt-2 border-t border-white/15 space-y-1 text-[11px]">
+              <div class="flex justify-between text-slate-300">
+                <span>正味遺産総額:</span>
+                <span id="summary-net-estate" class="font-bold text-white">0 万円</span>
+              </div>
+              <div class="flex justify-between text-emerald-300">
+                <span>小規模宅地特例減額:</span>
+                <span id="summary-shoukibo" class="font-bold">▲ 0 万円</span>
+              </div>
+              <div class="flex justify-between text-indigo-200">
+                <span>基礎控除額:</span>
+                <span id="summary-basic-deduction" class="font-bold">▲ 4,800 万円</span>
+              </div>
+              <div class="flex justify-between text-slate-300 pt-1 border-t border-white/10">
+                <span>課税遺産総額:</span>
+                <span id="summary-taxable-base" class="font-bold text-white">0 万円</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 特例自動判定バナー -->
+          <div id="special-status-banner" class="p-2.5 rounded-xl border text-[11px] bg-slate-50 border-slate-200 text-slate-700">
+            <!-- JSで更新 -->
+          </div>
+
+          <!-- 各相続人別の税額・手残り内訳 -->
+          <div class="space-y-1.5">
+            <div class="text-xs font-bold text-slate-700">取得者別の税額・手残り目安</div>
+            <div id="heir-tax-breakdown" class="space-y-1.5 max-h-[260px] overflow-y-auto pr-0.5">
+              <!-- JSで動的生成 -->
+            </div>
+          </div>
+        </div>
+
+        <div class="text-[10px] text-slate-400 leading-relaxed pt-2 border-t border-slate-100">
+          ※ 概算シミュレーションです。特定居住用宅地等（330㎡上限・80%減）、貸付事業用宅地等（200㎡上限・50%減・併用調整対応）、生命保険非課税枠（500万円×法定相続人数）、配偶者の税額軽減、2割加算を自動反映しています。
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- モーダル1：財産分割モーダル -->
+  <div id="split-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-slate-900 text-sm">✂️ 財産の分割</h3>
+        <button type="button" onclick="closeSplitModal()" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <div id="split-asset-name" class="text-xs font-bold text-indigo-700 bg-indigo-50 px-3 py-2 rounded-lg"></div>
+      <div class="space-y-2">
+        <input type="range" id="split-slider" oninput="updateSplitPreview(this.value)" class="w-full accent-indigo-600">
+        <div class="flex justify-between text-xs font-bold">
+          <span class="text-slate-700">分割①: <span id="split-part1" class="text-indigo-600">0万円</span></span>
+          <span class="text-slate-700">分割②: <span id="split-part2" class="text-emerald-600">0万円</span></span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeSplitModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600">キャンセル</button>
+        <button type="button" onclick="confirmSplitAsset()" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">2つに分割する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2：登記用詳細編集モーダル -->
+  <div id="registry-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl border border-slate-200">
+      <div class="flex items-center justify-between p-4 border-b border-slate-200">
+        <h3 class="font-extrabold text-slate-900 text-sm">📝 登記提出用「相続関係説明図」記載事項の編集</h3>
+        <button type="button" onclick="closeRegistryModal()" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+          <div class="p-4 border-t border-slate-200 flex justify-end gap-2">
+        <button type="button" onclick="closeRegistryModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600">閉じる</button>
+        <button type="button" onclick="saveRegistryDetails()" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">変更を反映する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2.5：個別人物詳細編集モーダル（関係図クリック用） -->
+  <div id="person-edit-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-xl border border-slate-200 overflow-hidden">
+      <div class="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50">
+        <h3 id="person-edit-title" class="font-extrabold text-slate-900 text-sm">👤 人物詳細情報の編集</h3>
+        <button type="button" onclick="closePersonEditModal()" class="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      </div>
+      <div id="person-edit-body" class="p-4 space-y-3 text-xs">
+        <!-- JSで動的生成 -->
+      </div>
+      <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
+        <button type="button" onclick="openRegistryModal(); closePersonEditModal();" class="text-[11px] text-indigo-600 hover:underline font-semibold">
+          全員分を一覧で編集 ↗
+        </button>
+        <div class="flex gap-2">
+          <button type="button" onclick="closePersonEditModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 bg-white">キャンセル</button>
+          <button type="button" onclick="savePersonEdit()" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">保存する</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル3：登記用 相続関係説明図プレビュー -->
+  <div id="official-preview-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-300">
+      <div class="flex items-center justify-between p-4 border-b border-slate-200">
+        <div>
+          <h3 class="font-extrabold text-slate-900 text-sm">📜 登記提出様式：相続関係説明図プレビュー（A4横対応）</h3>
+          <p class="text-[11px] text-slate-500">法務局への不動産相続登記等に添付できる明朝体・正式様式レイアウトです。</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="printOfficialDiagram()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm">
+            🖨️ この様式を印刷 / PDF保存
+          </button>
+          <button type="button" onclick="closeOfficialPreviewModal()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">
+            閉じる
+          </button>
+        </div>
+      </div>
+      <div class="p-6 overflow-auto bg-slate-100 flex-1 flex justify-center">
+        <div id="official-diagram-canvas" class="bg-white p-10 shadow-md border border-slate-300 font-mincho">
+          <!-- JSで正式図面を生成 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. アプリケーション状態管理
+    // ==========================================
+    let state = {
+      decedent: {
+        name: '山田 太郎',
+        birthDate: '昭和15年3月10日',
+        deathDate: '令和7年5月12日',
+        domicile: '東京都世田谷区成城一丁目1番1号',
+        address: '東京都世田谷区成城一丁目1番1号',
+        regAddress: ''
+      },
+      spouseInfo: {
+        id: 'spouse',
+        name: '山田 花子',
+        birthDate: '昭和18年8月22日',
+        address: '東京都世田谷区成城一丁目1番1号',
+        gender: 'female',
+        isRenounced: false,
+        acquisitionType: '相続'
+      },
+      hasSpouse: true,
+      relatives: [
+        {
+          id: 'rel_1',
+          category: 'child',
+          parentId: 'decedent',
+          name: '山田 一郎',
+          gender: 'male',
+          birthDate: '昭和43年4月15日',
+          address: '東京都世田谷区成城一丁目1番1号',
+          isCohabiting: true,
+          isDaishuOrAdopted: false,
+          isAdoptedByDecedent: false,
+          adoptionType: 'ordinary',
+          isDeceasedBeforeDecedent: false,
+          isRenounced: false,
+          deathDate: '',
+          acquisitionType: '分割'
+        },
+        {
+          id: 'rel_2',
+          category: 'child',
+          parentId: 'decedent',
+          name: '山田 二郎',
+          gender: 'male',
+          birthDate: '昭和46年11月3日',
+          address: '神奈川県横浜市青葉区美しが丘二丁目5番地',
+          isCohabiting: false,
+          isDaishuOrAdopted: false,
+          isAdoptedByDecedent: false,
+          adoptionType: 'ordinary',
+          isDeceasedBeforeDecedent: false,
+          isRenounced: false,
+          deathDate: '',
+          acquisitionType: '分割'
+        }
+      ],
+      assets: [],
+      selectedAssetId: null,
+      draggedHeirId: null,
+      cardDropMode: null,
+      manualOrderCategories: {},
+      splittingAssetId: null,
+      treeZoom: 1
+    };
+
+    const ASSET_TYPE_META = {
+      land_home: { label: '自宅土地（居住用）', icon: '🏠', badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      land_rental: { label: '貸付事業用宅地', icon: '🏘️', badgeColor: 'bg-teal-50 text-teal-700 border-teal-200' },
+      land_other: { label: 'その他不動産', icon: '🏢', badgeColor: 'bg-sky-50 text-sky-700 border-sky-200' },
+      cash: { label: '現預金', icon: '🏦', badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+      stock: { label: '有価証券', icon: '📈', badgeColor: 'bg-violet-50 text-violet-700 border-violet-200' },
+      insurance: { label: '生命保険金', icon: '🛡️', badgeColor: 'bg-amber-50 text-amber-700 border-amber-200' },
+      other_asset: { label: 'その他財産', icon: '💎', badgeColor: 'bg-slate-100 text-slate-700 border-slate-200' },
+      debt: { label: '債務・葬式費用', icon: '🧾', badgeColor: 'bg-rose-50 text-rose-700 border-rose-200' }
+    };
+
+    const CATEGORY_META = {
+      parent: { gen: 'parent' },
+      uncle_aunt: { gen: 'parent' },
+      sibling: { gen: 'self' },
+      cousin: { gen: 'self' },
+      other: { gen: 'self' },
+      child: { gen: 'child' },
+      nephew_niece: { gen: 'child' },
+      in_law: { gen: 'child' },
+      second_cousin: { gen: 'child' },
+      grandchild: { gen: 'grandchild' }
+    };
+
+    function getSampleAssets() {
+      return [
+        { id: 'asset_1', type: 'land_home', name: '自宅敷地（世田谷区成城）', amount: 4500, area: 180, ownerId: 'spouse' },
+        { id: 'asset_2', type: 'cash', name: 'みずほ銀行 普通預金', amount: 3200, area: 0, ownerId: 'rel_1' },
+        { id: 'asset_3', type: 'stock', name: '上場株式ポートフォリオ', amount: 2400, area: 0, ownerId: 'rel_2' },
+        { id: 'asset_4', type: 'insurance', name: '第一生命 死亡保険金', amount: 1500, area: 0, ownerId: 'unassigned' },
+        { id: 'asset_6', type: 'land_rental', name: '貸付アパート敷地', amount: 2800, area: 120, ownerId: 'unassigned' },
+        { id: 'asset_5', type: 'debt', name: '葬式費用・未払医療費', amount: 300, area: 0, ownerId: 'spouse' }
+      ];
+    }
+
+    function setTextById(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    }
+
+    // ==========================================
+    // 1.5 和暦・西暦パーサー ＆ 年月日入力補助UIヘルパー
+    // ==========================================
+    const ERA_DEFS = [
+      { name: '令和', startYear: 2019, maxYear: 30 },
+      { name: '平成', startYear: 1989, maxYear: 31 },
+      { name: '昭和', startYear: 1926, maxYear: 64 },
+      { name: '大正', startYear: 1912, maxYear: 15 },
+      { name: '明治', startYear: 1868, maxYear: 45 }
+    ];
+
+    function parseJapaneseDate(str) {
+      if (!str || typeof str !== 'string') return null;
+      const cleaned = str
+        .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+        .replace(/元年/g, '1年')
+        .trim();
+
+      let year = null;
+      let month = null;
+      let day = null;
+
+      // 和暦（明治・大正・昭和・平成・令和 / M・T・S・H・R）
+      const eraMap = { '明治': 1868, 'M': 1868, '大正': 1912, 'T': 1912, '昭和': 1926, 'S': 1926, '平成': 1989, 'H': 1989, '令和': 2019, 'R': 2019 };
+      const eraMatch = cleaned.match(/^(明治|大正|昭和|平成|令和|M|T|S|H|R)\s*(\d{1,2})\s*[年\/\.\-]\s*(\d{1,2})\s*[月\/\.\-]\s*(\d{1,2})\s*日?/i);
+      if (eraMatch) {
+        const base = eraMap[eraMatch[1].toUpperCase()] || eraMap[eraMatch[1]];
+        year = base + parseInt(eraMatch[2], 10) - 1;
+        month = parseInt(eraMatch[3], 10);
+        day = parseInt(eraMatch[4], 10);
+      } else {
+        // 西暦（YYYY年M月D日 / YYYY-MM-DD / YYYY/MM/DD）
+        const westMatch = cleaned.match(/^(\d{4})\s*[年\/\.\-]\s*(\d{1,2})\s*[月\/\.\-]\s*(\d{1,2})\s*日?/);
+        if (westMatch) {
+          year = parseInt(westMatch[1], 10);
+          month = parseInt(westMatch[2], 10);
+          day = parseInt(westMatch[3], 10);
+        }
+      }
+
+      if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) return null;
+      const d = new Date(year, month - 1, day);
+      if (isNaN(d.getTime())) return null;
+      return d;
+    }
+
+    function decomposeJapaneseDate(str) {
+      if (!str) return { era: '昭和', year: '', month: '', day: '' };
+      const cleaned = str
+        .replace(/[０-９]/g, s => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+        .replace(/元年/g, '1年')
+        .trim();
+
+      const eraMatch = cleaned.match(/^(明治|大正|昭和|平成|令和)\s*(\d{1,2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?/);
+      if (eraMatch) {
+        return {
+          era: eraMatch[1],
+          year: parseInt(eraMatch[2], 10),
+          month: parseInt(eraMatch[3], 10),
+          day: parseInt(eraMatch[4], 10)
+        };
+      }
+      const d = parseJapaneseDate(cleaned);
+      if (d) {
+        const y = d.getFullYear();
+        const m = d.getMonth() + 1;
+        const day = d.getDate();
+        if (y >= 2019) return { era: '令和', year: y - 2018, month: m, day };
+        if (y >= 1989) return { era: '平成', year: y - 1988, month: m, day };
+        if (y >= 1926) return { era: '昭和', year: y - 1925, month: m, day };
+        if (y >= 1912) return { era: '大正', year: y - 1911, month: m, day };
+        return { era: '西暦', year: y, month: m, day };
+      }
+      return { era: '昭和', year: '', month: '', day: '' };
+    }
+
+    function renderJapaneseDatePickerHTML(baseId, currentValue, extraDataAttr = '') {
+      const parsed = decomposeJapaneseDate(currentValue);
+      const eras = ['令和', '平成', '昭和', '大正', '明治', '西暦'];
+      const maxY = parsed.era === '西暦' ? 2035 : 64;
+      const minY = parsed.era === '西暦' ? 1900 : 1;
+
+      let yearOptions = `<option value="">年</option>`;
+      for (let y = minY; y <= maxY; y++) {
+        const label = (parsed.era !== '西暦' && y === 1) ? '元' : String(y);
+        yearOptions += `<option value="${y}" ${Number(parsed.year) === y ? 'selected' : ''}>${label}年</option>`;
+      }
+
+      let monthOptions = `<option value="">月</option>`;
+      for (let m = 1; m <= 12; m++) {
+        monthOptions += `<option value="${m}" ${Number(parsed.month) === m ? 'selected' : ''}>${m}月</option>`;
+      }
+
+      let dayOptions = `<option value="">日</option>`;
+      for (let d = 1; d <= 31; d++) {
+        dayOptions += `<option value="${d}" ${Number(parsed.day) === d ? 'selected' : ''}>${d}日</option>`;
+      }
+
+      return `
+        <div class="space-y-1">
+          <div class="flex items-center gap-1">
+            <select id="${baseId}-era" onchange="syncJapaneseDateFromPicker('${baseId}')" class="rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-1 text-[11px] font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+              ${eras.map(e => `<option value="${e}" ${parsed.era === e ? 'selected' : ''}>${e}</option>`).join('')}
+            </select>
+            <select id="${baseId}-y" onchange="syncJapaneseDateFromPicker('${baseId}')" class="rounded-lg border border-slate-300 bg-white px-1 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+              ${yearOptions}
+            </select>
+            <select id="${baseId}-m" onchange="syncJapaneseDateFromPicker('${baseId}')" class="rounded-lg border border-slate-300 bg-white px-1 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+              ${monthOptions}
+            </select>
+            <select id="${baseId}-d" onchange="syncJapaneseDateFromPicker('${baseId}')" class="rounded-lg border border-slate-300 bg-white px-1 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+              ${dayOptions}
+            </select>
+          </div>
+          <input id="${baseId}" ${extraDataAttr} type="text" value="${currentValue || ''}" oninput="syncPickerFromJapaneseDateText('${baseId}')" placeholder="例：昭和43年4月15日（直接入力も可）" class="w-full rounded-lg border border-slate-200 bg-slate-50/60 px-2 py-0.5 text-[10px] text-slate-600 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+      `;
+    }
+
+    function syncJapaneseDateFromPicker(baseId) {
+      const eraEl = document.getElementById(`${baseId}-era`);
+      const yEl = document.getElementById(`${baseId}-y`);
+      const mEl = document.getElementById(`${baseId}-m`);
+      const dEl = document.getElementById(`${baseId}-d`);
+      const textEl = document.getElementById(baseId);
+      if (!eraEl || !yEl || !mEl || !dEl || !textEl) return;
+
+      const era = eraEl.value;
+      const currentY = yEl.value;
+      const maxY = era === '西暦' ? 2035 : (ERA_DEFS.find(e => e.name === era)?.maxYear || 64);
+      const minY = era === '西暦' ? 1900 : 1;
+
+      let yearOptions = `<option value="">年</option>`;
+      for (let y = minY; y <= maxY; y++) {
+        const label = (era !== '西暦' && y === 1) ? '元' : String(y);
+        yearOptions += `<option value="${y}" ${String(currentY) === String(y) ? 'selected' : ''}>${label}年</option>`;
+      }
+      yEl.innerHTML = yearOptions;
+
+      const yVal = yEl.value;
+      const mVal = mEl.value;
+      const dVal = dEl.value;
+      if (yVal && mVal && dVal) {
+        const yStr = (era !== '西暦' && Number(yVal) === 1) ? '元年' : `${yVal}年`;
+        textEl.value = era === '西暦' ? `${yVal}年${mVal}月${dVal}日` : `${era}${yStr}${mVal}月${dVal}日`;
+      }
+    }
+
+    function syncPickerFromJapaneseDateText(baseId) {
+      const textEl = document.getElementById(baseId);
+      const eraEl = document.getElementById(`${baseId}-era`);
+      const yEl = document.getElementById(`${baseId}-y`);
+      const mEl = document.getElementById(`${baseId}-m`);
+      const dEl = document.getElementById(`${baseId}-d`);
+      if (!textEl || !eraEl || !yEl || !mEl || !dEl) return;
+
+      const parsed = decomposeJapaneseDate(textEl.value);
+      if (parsed.era && parsed.year && parsed.month && parsed.day) {
+        eraEl.value = parsed.era;
+        syncJapaneseDateFromPicker(baseId);
+        yEl.value = String(parsed.year);
+        mEl.value = String(parsed.month);
+        dEl.value = String(parsed.day);
+      }
+    }
+
+    // ==========================================
+    // 2. 法定相続人・法定相続分・相続税計算エンジン
+    // ==========================================
+    function sortRelativesByBirthDate(list) {
+      return [...list].sort((a, b) => {
+        const da = parseJapaneseDate(a.birthDate);
+        const db = parseJapaneseDate(b.birthDate);
+        if (da && db) return da.getTime() - db.getTime();
+        if (da) return -1;
+        if (db) return 1;
+        return 0;
+      });
+    }
+
+    function getOrderedRelatives() {
+      const grouped = {};
+      state.relatives.forEach(r => {
+        if (!grouped[r.category]) grouped[r.category] = [];
+        grouped[r.category].push(r);
+      });
+
+      const orderedByCat = {};
+      Object.keys(grouped).forEach(cat => {
+        orderedByCat[cat] = state.manualOrderCategories[cat]
+          ? grouped[cat]
+          : sortRelativesByBirthDate(grouped[cat]);
+      });
+
+      const catIndexMap = {};
+      return state.relatives.map(r => {
+        const idx = catIndexMap[r.category] || 0;
+        catIndexMap[r.category] = idx + 1;
+        return orderedByCat[r.category][idx];
+      });
+    }
+
+    function getActiveHeirs() {
+      const heirs = [];
+      const orderedRelatives = getOrderedRelatives();
+      const decedentDeathObj = parseJapaneseDate(state.decedent.deathDate);
+      const decedentBirthObj = parseJapaneseDate(state.decedent.birthDate);
+
+      // 親（子・兄弟姉妹）の「相続開始前に死亡（isDeceasedBeforeDecedent）」および日付比較による代襲・数次相続判定
+      // ※ 相続放棄（isRenounced）は代襲原因にならないため除外
+      const predeceasedParentIds = new Set();
+      const subsequentDeathParentIds = new Set(); // 数次相続（被相続人より後に死亡）
+
+      orderedRelatives.forEach(r => {
+        if ((r.category === 'child' || r.category === 'sibling') && !r.isAdoptedByDecedent && !r.isRenounced && r.isDeceasedBeforeDecedent) {
+          const parentDeathObj = parseJapaneseDate(r.deathDate);
+          if (decedentDeathObj && parentDeathObj && parentDeathObj.getTime() > decedentDeathObj.getTime()) {
+            // 被相続人より後に死亡した場合は「数次相続」であり、代襲相続は発生しない
+            subsequentDeathParentIds.add(r.id);
+          } else {
+            // 相続開始前死亡または同時死亡（同日）は代襲原因となる
+            predeceasedParentIds.add(r.id);
+          }
+        }
+      });
+      // 後方互換：孫・甥姪側に直接代襲フラグが立っている場合（親が放棄していない場合のみ）
+      orderedRelatives.forEach(r => {
+        if ((r.category === 'grandchild' || r.category === 'nephew_niece') && !r.isAdoptedByDecedent && !r.isRenounced && r.isDaishuOrAdopted) {
+          if (r.parentId && r.parentId !== 'decedent' && !subsequentDeathParentIds.has(r.parentId)) {
+            const pObj = orderedRelatives.find(p => p.id === r.parentId);
+            if (!pObj || !pObj.isRenounced) {
+              predeceasedParentIds.add(r.parentId);
+            }
+          }
+        }
+      });
+
+      // 代襲相続人の出生時期・胎児判定（民法第886条：被相続人死亡時にすでに懐胎＝死亡後300日以内に出生していれば胎児として代襲可）
+      const checkDaishuBirthStatus = (r) => {
+        if (!decedentDeathObj) return { valid: true, isFetus: false, isUnborn: false };
+        const birthObj = parseJapaneseDate(r.birthDate);
+        if (!birthObj) return { valid: true, isFetus: false, isUnborn: false };
+        const diffDays = Math.floor((birthObj.getTime() - decedentDeathObj.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffDays <= 0) {
+          return { valid: true, isFetus: false, isUnborn: false };
+        } else if (diffDays <= 300) {
+          return { valid: true, isFetus: true, isUnborn: false };
+        } else {
+          return { valid: false, isFetus: false, isUnborn: true };
+        }
+      };
+
+      const daishuBirthMap = {};
+      orderedRelatives.forEach(r => {
+        if (r.category === 'grandchild' || r.category === 'nephew_niece') {
+          daishuBirthMap[r.id] = checkDaishuBirthStatus(r);
+        }
+      });
+
+      const isDaishuGrandchild = (r) => {
+        if (r.category !== 'grandchild' || r.isAdoptedByDecedent || r.isDeceasedBeforeDecedent || r.isRenounced) return false;
+        const pObj = r.parentId ? orderedRelatives.find(p => p.id === r.parentId) : null;
+        if (pObj && pObj.isRenounced) return false;
+        const hasPredeceasedParent = r.isDaishuOrAdopted || (r.parentId && predeceasedParentIds.has(r.parentId));
+        if (!hasPredeceasedParent) return false;
+        return daishuBirthMap[r.id]?.valid !== false;
+      };
+
+      const isDaishuNephew = (r) => {
+        if (r.category !== 'nephew_niece' || r.isAdoptedByDecedent || r.isDeceasedBeforeDecedent || r.isRenounced) return false;
+        const pObj = r.parentId ? orderedRelatives.find(p => p.id === r.parentId) : null;
+        if (pObj && pObj.isRenounced) return false;
+        const hasPredeceasedParent = r.isDaishuOrAdopted || (r.parentId && predeceasedParentIds.has(r.parentId));
+        if (!hasPredeceasedParent) return false;
+        return daishuBirthMap[r.id]?.valid !== false;
+      };
+
+      const daishuGrandchildren = orderedRelatives.filter(isDaishuGrandchild);
+      const daishuNephews = orderedRelatives.filter(isDaishuNephew);
+
+      // ==========================================
+      // 養子縁組（普通養子・特別養子・配偶者の連れ子）の区分判定（相続税法第15条第2項・民法第809条）
+      // ※ 基礎控除・非課税枠等の「法定相続人の数」は相続放棄がなかったものとして算定（相続税法第15条第2項）
+      // ==========================================
+      const isDeemedRealChildAdoption = (r) => {
+        if (!r.isAdoptedByDecedent || r.isDeceasedBeforeDecedent) return false;
+        if (r.adoptionType === 'special' || r.adoptionType === 'stepchild') return true;
+        if (isDaishuGrandchild(r) || isDaishuNephew(r)) return true;
+        return false;
+      };
+
+      const ordinaryAdoptedAll = orderedRelatives.filter(r => r.isAdoptedByDecedent && !r.isDeceasedBeforeDecedent && !isDeemedRealChildAdoption(r));
+      const deemedRealAdoptedAll = orderedRelatives.filter(isDeemedRealChildAdoption);
+
+      const pureRealChildrenAll = orderedRelatives.filter(r => r.category === 'child' && !r.isAdoptedByDecedent && !predeceasedParentIds.has(r.id));
+      const pureRealChildrenActive = pureRealChildrenAll.filter(r => !r.isRenounced);
+
+      const hasRealChildForTax = (pureRealChildrenAll.length + deemedRealAdoptedAll.length + daishuGrandchildren.length) > 0;
+      const ordinaryAdoptedLimit = hasRealChildForTax ? 1 : 2;
+      const ordinaryAdoptedCountedForTax = ordinaryAdoptedAll.slice(0, ordinaryAdoptedLimit);
+      const ordinaryAdoptedCountedIds = new Set(ordinaryAdoptedCountedForTax.map(r => r.id));
+
+      // ==========================================
+      // 第1順位（子・養子・代襲孫）の「株（枝）」単位の計算（民法第900条・第901条・第939条）
+      // 相続放棄した者は初めから相続人とならなかったものとみなされる（民法第939条）ため、民法上の株数からは除外
+      // ==========================================
+      const allAdoptedLivingActive = orderedRelatives.filter(r => r.isAdoptedByDecedent && !r.isDeceasedBeforeDecedent && !r.isRenounced);
+      const activeDaishuChildBranchIds = new Set();
+      const orphanDaishuGrandchildren = [];
+      daishuGrandchildren.forEach(g => {
+        if (g.parentId && g.parentId !== 'decedent' && predeceasedParentIds.has(g.parentId)) {
+          activeDaishuChildBranchIds.add(g.parentId);
+        } else {
+          orphanDaishuGrandchildren.push(g);
+        }
+      });
+
+      const firstRankBranchCount =
+        pureRealChildrenActive.length +
+        allAdoptedLivingActive.length +
+        activeDaishuChildBranchIds.size +
+        orphanDaishuGrandchildren.length;
+
+      // 相続税法上の第1順位「法定相続人の数（頭数）」：放棄がなかったものとして算入（相続税法第15条第2項）
+      const firstRankTaxHeirIds = new Set([
+        ...pureRealChildrenAll.map(r => r.id),
+        ...deemedRealAdoptedAll.map(r => r.id),
+        ...ordinaryAdoptedCountedForTax.map(r => r.id),
+        ...daishuGrandchildren.map(r => r.id)
+      ]);
+      const firstRankCount = firstRankTaxHeirIds.size;
+
+      // 第2順位（直系尊属）
+      const parentsAll = orderedRelatives.filter(r => r.category === 'parent' && !r.isAdoptedByDecedent && !r.isDeceasedBeforeDecedent);
+      const parentsActive = parentsAll.filter(r => !r.isRenounced);
+
+      // 第3順位（兄弟姉妹・代襲甥姪）
+      const siblingsAll = orderedRelatives.filter(r => r.category === 'sibling' && !r.isAdoptedByDecedent && !predeceasedParentIds.has(r.id));
+      const siblingsActive = siblingsAll.filter(r => !r.isRenounced);
+
+      const activeDaishuSiblingBranchIds = new Set();
+      const orphanDaishuNephews = [];
+      daishuNephews.forEach(n => {
+        if (n.parentId && n.parentId !== 'decedent' && predeceasedParentIds.has(n.parentId)) {
+          activeDaishuSiblingBranchIds.add(n.parentId);
+        } else {
+          orphanDaishuNephews.push(n);
+        }
+      });
+      const thirdRankBranchCount = siblingsActive.length + activeDaishuSiblingBranchIds.size + orphanDaishuNephews.length;
+
+      // 民法上の相続順位判定（先順位が全員放棄した場合は次順位へ繰り上がる）
+      const hasChildRank = firstRankBranchCount > 0;
+      const hasParentRank = !hasChildRank && parentsActive.length > 0;
+      const hasSiblingRank = !hasChildRank && !hasParentRank && thirdRankBranchCount > 0;
+
+      // 相続税法上の順位判定（放棄がなかったものとした先順位が存在するかどうか）
+      const hasTaxChildRank = firstRankCount > 0;
+      const hasTaxParentRank = !hasTaxChildRank && parentsAll.length > 0;
+      const hasTaxSiblingRank = !hasTaxChildRank && !hasTaxParentRank && (siblingsAll.length + daishuNephews.length) > 0;
+
+      if (state.hasSpouse) {
+        const spouseRenounced = !!state.spouseInfo.isRenounced;
+        let shareNumerator = 1;
+        let shareDenominator = 1;
+        let shareLabel = '1/1';
+        if (spouseRenounced) {
+          shareNumerator = 0; shareDenominator = 1; shareLabel = '0（相続放棄）';
+        } else if (hasChildRank && firstRankBranchCount > 0) {
+          shareNumerator = 1; shareDenominator = 2; shareLabel = '1/2';
+        } else if (hasParentRank && parentsActive.length > 0) {
+          shareNumerator = 2; shareDenominator = 3; shareLabel = '2/3';
+        } else if (hasSiblingRank && thirdRankBranchCount > 0) {
+          shareNumerator = 3; shareDenominator = 4; shareLabel = '3/4';
+        }
+
+        heirs.push({
+          id: 'spouse',
+          role: 'spouse',
+          category: 'spouse',
+          gen: 'self',
+          parentId: 'decedent',
+          name: state.spouseInfo.name,
+          gender: state.spouseInfo.gender,
+          birthDate: state.spouseInfo.birthDate,
+          address: state.spouseInfo.address,
+          acquisitionType: spouseRenounced ? '相続放棄' : (state.spouseInfo.acquisitionType || '相続'),
+          relationship: state.spouseInfo.gender === 'male' ? '夫' : '妻',
+          isStatutoryHeir: true, // 税法上は放棄がなかったものとして法定相続人数に算入
+          isCivilLawActiveHeir: !spouseRenounced,
+          isCivilLawHeir: true,
+          isRenounced: spouseRenounced,
+          isCohabiting: !spouseRenounced,
+          isSurchargeTarget: false,
+          shareRatio: shareNumerator / shareDenominator,
+          shareLabel
+        });
+      }
+
+      let maleChildIdx = 0;
+      let femaleChildIdx = 0;
+      const maleLabels = ['長男', '二男', '三男', '四男', '五男'];
+      const femaleLabels = ['長女', '二女', '三女', '四女', '五女'];
+
+      // 既約分数ラベル生成ヘルパー
+      const formatFraction = (num, den) => {
+        const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
+        const g = gcd(Math.round(num), Math.round(den));
+        return `${Math.round(num) / g}/${Math.round(den) / g}`;
+      };
+
+      const decedentIndexInSiblings = orderedRelatives
+        .filter(r => r.category === 'sibling')
+        .findIndex(r => {
+          if (!decedentBirthObj) return false;
+          const sb = parseJapaneseDate(r.birthDate);
+          return sb && sb.getTime() > decedentBirthObj.getTime();
+        });
+
+      orderedRelatives.forEach(rel => {
+        let relationship = '親族';
+        let isStatutoryHeir = false;
+        let isSurchargeTarget = true;
+        const isRenounced = !!rel.isRenounced;
+        const isDaishuChild = isDaishuGrandchild(rel) || isDaishuNephew(rel);
+        const isDualStatusAdoptedDaishu = !!rel.isAdoptedByDecedent && !rel.isDeceasedBeforeDecedent && !isRenounced && isDaishuGrandchild(rel);
+        const isAdoptedTaxExcluded = !!rel.isAdoptedByDecedent && !rel.isDeceasedBeforeDecedent && !isDeemedRealChildAdoption(rel) && !ordinaryAdoptedCountedIds.has(rel.id);
+
+        if (rel.isAdoptedByDecedent) {
+          const baseAdoptLabel = rel.adoptionType === 'special'
+            ? '特別養子'
+            : (rel.gender === 'male' ? '養子' : '養女');
+          relationship = isDualStatusAdoptedDaishu ? `${baseAdoptLabel}・孫（二重資格）` : baseAdoptLabel;
+          if (rel.isDeceasedBeforeDecedent) {
+            relationship += '（死亡）';
+            isStatutoryHeir = false;
+          } else {
+            // 税法上の法定相続人数（基礎控除・非課税枠・総額計算）への算入可否（放棄があっても人数には算入）
+            isStatutoryHeir = firstRankTaxHeirIds.has(rel.id);
+          }
+          isSurchargeTarget = (rel.category === 'grandchild' && !isDaishuGrandchild(rel) && rel.adoptionType !== 'special');
+        } else if (rel.category === 'child') {
+          if (rel.gender === 'male') {
+            relationship = maleLabels[maleChildIdx] || `${maleChildIdx + 1}男`;
+            maleChildIdx++;
+          } else {
+            relationship = femaleLabels[femaleChildIdx] || `${femaleChildIdx + 1}女`;
+            femaleChildIdx++;
+          }
+          if (predeceasedParentIds.has(rel.id)) {
+            relationship += '（被代襲者）';
+            isStatutoryHeir = false;
+            isSurchargeTarget = true;
+          } else {
+            // 税法上は放棄がなかったものとして法定相続人数に算入
+            isStatutoryHeir = true;
+            isSurchargeTarget = false;
+          }
+        } else if (rel.category === 'grandchild') {
+          relationship = isDaishuChild ? '孫（代襲相続人）' : '孫';
+          isStatutoryHeir = hasTaxChildRank && isDaishuChild;
+          isSurchargeTarget = !isDaishuChild;
+        } else if (rel.category === 'parent') {
+          relationship = rel.gender === 'male' ? '父' : '母';
+          if (rel.isDeceasedBeforeDecedent) {
+            relationship += '（死亡）';
+            isStatutoryHeir = false;
+          } else {
+            isStatutoryHeir = hasTaxParentRank;
+          }
+          isSurchargeTarget = false;
+        } else if (rel.category === 'sibling') {
+          const sibBirthObj = parseJapaneseDate(rel.birthDate);
+          let isOlder = false;
+          if (!state.manualOrderCategories['sibling'] && decedentBirthObj && sibBirthObj) {
+            isOlder = sibBirthObj.getTime() <= decedentBirthObj.getTime();
+          } else {
+            const sibList = orderedRelatives.filter(r => r.category === 'sibling');
+            const mySibIdx = sibList.findIndex(r => r.id === rel.id);
+            isOlder = decedentIndexInSiblings === -1 ? false : (mySibIdx < decedentIndexInSiblings);
+          }
+          if (rel.gender === 'male') {
+            relationship = isOlder ? '兄' : '弟';
+          } else {
+            relationship = isOlder ? '姉' : '妹';
+          }
+          if (predeceasedParentIds.has(rel.id)) {
+            relationship += '（被代襲者）';
+            isStatutoryHeir = false;
+          } else {
+            isStatutoryHeir = hasTaxSiblingRank;
+          }
+          isSurchargeTarget = true;
+        } else if (rel.category === 'nephew_niece') {
+          const baseNephew = rel.gender === 'male' ? '甥' : '姪';
+          relationship = isDaishuChild ? `${baseNephew}（代襲相続人）` : baseNephew;
+          isStatutoryHeir = hasTaxSiblingRank && isDaishuChild;
+          isSurchargeTarget = true;
+        } else if (rel.category === 'uncle_aunt') {
+          relationship = rel.gender === 'male' ? 'おじ' : 'おば';
+        } else if (rel.category === 'cousin') {
+          relationship = 'いとこ';
+        } else if (rel.category === 'second_cousin') {
+          relationship = 'はとこ';
+        } else if (rel.category === 'in_law') {
+          relationship = '姻族';
+        } else if (rel.category === 'other') {
+          relationship = '受遺者（他人）';
+        }
+
+        // 民法上の法定相続分計算（相続放棄した者は初めから相続人でなかったとみなされるため除外）
+        const isCivilLawActiveHeir =
+          (!rel.isDeceasedBeforeDecedent && !predeceasedParentIds.has(rel.id) && !isRenounced) &&
+          (
+            (hasChildRank && (rel.category === 'child' || rel.isAdoptedByDecedent || isDaishuGrandchild(rel))) ||
+            (hasParentRank && rel.category === 'parent') ||
+            (hasSiblingRank && (rel.category === 'sibling' || isDaishuNephew(rel)))
+          );
+
+        let shareRatio = 0;
+        let shareLabel = isRenounced ? '0（相続放棄）' : '0';
+        const hasActiveSpouse = state.hasSpouse && !state.spouseInfo.isRenounced;
+        if (isCivilLawActiveHeir) {
+          const bloodTotalRatio = hasActiveSpouse
+            ? (hasChildRank ? 0.5 : (hasParentRank ? 1 / 3 : 0.25))
+            : 1;
+          const baseDenom = hasActiveSpouse
+            ? (hasChildRank ? 2 : (hasParentRank ? 3 : 4))
+            : 1;
+
+          if (hasChildRank) {
+            if (isDualStatusAdoptedDaishu) {
+              const adoptShare = bloodTotalRatio / firstRankBranchCount;
+              let daishuShare = 0;
+              let coDaishuCount = 1;
+              if (rel.parentId && rel.parentId !== 'decedent' && predeceasedParentIds.has(rel.parentId)) {
+                coDaishuCount = daishuGrandchildren.filter(g => g.parentId === rel.parentId).length || 1;
+                daishuShare = (bloodTotalRatio / firstRankBranchCount) / coDaishuCount;
+              } else {
+                daishuShare = bloodTotalRatio / firstRankBranchCount;
+              }
+              shareRatio = adoptShare + daishuShare;
+              shareLabel = formatFraction(coDaishuCount + 1, baseDenom * firstRankBranchCount * coDaishuCount);
+            } else if (isDaishuGrandchild(rel) && rel.parentId && rel.parentId !== 'decedent' && predeceasedParentIds.has(rel.parentId)) {
+              const coDaishuCount = daishuGrandchildren.filter(g => g.parentId === rel.parentId).length || 1;
+              shareRatio = (bloodTotalRatio / firstRankBranchCount) / coDaishuCount;
+              shareLabel = formatFraction(1, baseDenom * firstRankBranchCount * coDaishuCount);
+            } else {
+              shareRatio = bloodTotalRatio / firstRankBranchCount;
+              shareLabel = formatFraction(1, baseDenom * firstRankBranchCount);
+            }
+          } else if (hasParentRank) {
+            shareRatio = bloodTotalRatio / parentsActive.length;
+            shareLabel = formatFraction(1, baseDenom * parentsActive.length);
+          } else if (hasSiblingRank) {
+            if (isDaishuNephew(rel) && rel.parentId && rel.parentId !== 'decedent' && predeceasedParentIds.has(rel.parentId)) {
+              const coDaishuCount = daishuNephews.filter(n => n.parentId === rel.parentId).length || 1;
+              shareRatio = (bloodTotalRatio / thirdRankBranchCount) / coDaishuCount;
+              shareLabel = formatFraction(1, baseDenom * thirdRankBranchCount * coDaishuCount);
+            } else {
+              shareRatio = bloodTotalRatio / thirdRankBranchCount;
+              shareLabel = formatFraction(1, baseDenom * thirdRankBranchCount);
+            }
+          }
+        }
+
+        const meta = CATEGORY_META[rel.category] || { gen: 'self' };
+        const isPredeceased = predeceasedParentIds.has(rel.id);
+        const isSubsequentDeath = subsequentDeathParentIds.has(rel.id);
+        const birthCheck = daishuBirthMap[rel.id] || { valid: true, isFetus: false, isUnborn: false };
+        const hasPredeceasedParentRaw = (rel.category === 'grandchild' || rel.category === 'nephew_niece') && !rel.isAdoptedByDecedent && (rel.isDaishuOrAdopted || (rel.parentId && predeceasedParentIds.has(rel.parentId)));
+        const parentObjRaw = rel.parentId ? orderedRelatives.find(p => p.id === rel.parentId) : null;
+        const isParentRenounced = !!(parentObjRaw && parentObjRaw.isRenounced);
+
+        heirs.push({
+          id: rel.id,
+          role: 'relative',
+          category: rel.category,
+          gen: meta.gen,
+          parentId: rel.parentId || 'decedent',
+          name: rel.name,
+          gender: rel.gender,
+          birthDate: rel.birthDate,
+          deathDate: rel.deathDate || '',
+          address: rel.address,
+          acquisitionType: isRenounced ? '相続放棄' : (isPredeceased ? '被代襲' : (rel.acquisitionType || ((isCivilLawActiveHeir || rel.isAdoptedByDecedent) ? '分割' : '遺贈'))),
+          relationship,
+          isStatutoryHeir,
+          isCivilLawActiveHeir,
+          isCivilLawHeir: isCivilLawActiveHeir || !!rel.isAdoptedByDecedent || isPredeceased || isRenounced,
+          isRenounced,
+          isParentRenounced,
+          isPredeceased,
+          isSubsequentDeath,
+          isFetusDaishu: isDaishuChild && birthCheck.isFetus,
+          isUnbornExcluded: hasPredeceasedParentRaw && birthCheck.isUnborn,
+          isDeceasedBeforeDecedent: !!rel.isDeceasedBeforeDecedent,
+          isDaishuHeir: isDaishuChild,
+          isAdoptedByDecedent: !!rel.isAdoptedByDecedent,
+          adoptionType: rel.adoptionType || 'ordinary',
+          isDualStatusAdoptedDaishu,
+          isAdoptedTaxExcluded,
+          ordinaryAdoptedLimit,
+          isCohabiting: !!rel.isCohabiting && !isRenounced,
+          isSurchargeTarget,
+          shareRatio,
+          shareLabel
+        });
+      });
+
+      return heirs;
+    }
+
+    function calculateInheritanceTax() {
+      const activeHeirs = getActiveHeirs();
+      const statutoryCount = activeHeirs.filter(h => h.isStatutoryHeir).length;
+      const basicDeduction = 3000 + 600 * statutoryCount;
+      const insuranceExemptionLimit = 500 * statutoryCount;
+
+      let totalPositiveAssets = 0;
+      let totalDebts = 0;
+      let totalInsurance = 0;
+
+      state.assets.forEach(a => {
+        if (a.type === 'debt') {
+          totalDebts += a.amount;
+        } else {
+          totalPositiveAssets += a.amount;
+          if (a.type === 'insurance') {
+            totalInsurance += a.amount;
+          }
+        }
+      });
+
+      const netEstateBeforeExemptions = Math.max(0, totalPositiveAssets - totalDebts);
+      const actualInsuranceExemption = Math.min(totalInsurance, insuranceExemptionLimit);
+
+      let remainingHomeArea = 330;
+      let remainingRentalArea = 200;
+      let usedHomeAdjustedArea = 0;
+      const shoukiboAssetStatus = {};
+
+      activeHeirs.forEach(h => {
+        const ownedHomeLands = state.assets.filter(a => a.ownerId === h.id && a.type === 'land_home');
+        ownedHomeLands.forEach(a => {
+          const canApply = !h.isRenounced && (h.role === 'spouse' || h.isCohabiting);
+          if (canApply && a.amount > 0 && remainingHomeArea > 0) {
+            const area = a.area > 0 ? a.area : 180;
+            const appliedArea = Math.min(area, remainingHomeArea);
+            const eligibleRatio = appliedArea / area;
+            const reduction = Math.floor(a.amount * eligibleRatio * 0.8);
+            remainingHomeArea -= appliedArea;
+            usedHomeAdjustedArea += appliedArea * (200 / 330);
+            shoukiboAssetStatus[a.id] = {
+              applied: true,
+              reduction,
+              note: `居住用80%減（${Math.round(appliedArea)}㎡適用）`
+            };
+          } else {
+            shoukiboAssetStatus[a.id] = {
+              applied: false,
+              reduction: 0,
+              note: h.isRenounced ? '相続放棄のため対象外' : (canApply ? '面積上限超過' : '別居親族のため対象外')
+            };
+          }
+        });
+      });
+
+      remainingRentalArea = Math.max(0, 200 - usedHomeAdjustedArea);
+      activeHeirs.forEach(h => {
+        const ownedRentalLands = state.assets.filter(a => a.ownerId === h.id && a.type === 'land_rental');
+        ownedRentalLands.forEach(a => {
+          const isRelative = h.category !== 'other' && !h.isRenounced;
+          if (isRelative && a.amount > 0 && remainingRentalArea > 0) {
+            const area = a.area > 0 ? a.area : 100;
+            const appliedArea = Math.min(area, remainingRentalArea);
+            const eligibleRatio = appliedArea / area;
+            const reduction = Math.floor(a.amount * eligibleRatio * 0.5);
+            remainingRentalArea -= appliedArea;
+            shoukiboAssetStatus[a.id] = {
+              applied: true,
+              reduction,
+              note: `貸付用50%減（${Math.round(appliedArea)}㎡適用）`
+            };
+          } else {
+            shoukiboAssetStatus[a.id] = {
+              applied: false,
+              reduction: 0,
+              note: h.isRenounced ? '相続放棄のため対象外' : (!isRelative ? '親族外（他人）は対象外' : '併用面積上限（200㎡）超過')
+            };
+          }
+        });
+      });
+
+      remainingRentalArea = Math.max(0, 200 - usedHomeAdjustedArea);
+      activeHeirs.forEach(h => {
+        const ownedRentalLands = state.assets.filter(a => a.ownerId === h.id && a.type === 'land_rental');
+        ownedRentalLands.forEach(a => {
+          const isRelative = h.category !== 'other';
+          if (isRelative && a.amount > 0 && remainingRentalArea > 0) {
+            const area = a.area > 0 ? a.area : 100;
+            const appliedArea = Math.min(area, remainingRentalArea);
+            const eligibleRatio = appliedArea / area;
+            const reduction = Math.floor(a.amount * eligibleRatio * 0.5);
+            remainingRentalArea -= appliedArea;
+            shoukiboAssetStatus[a.id] = {
+              applied: true,
+              reduction,
+              note: `貸付用50%減（${Math.round(appliedArea)}㎡適用）`
+            };
+          } else {
+            shoukiboAssetStatus[a.id] = {
+              applied: false,
+              reduction: 0,
+              note: !isRelative ? '親族外（他人）は対象外' : '併用面積上限（200㎡）超過'
+            };
+          }
+        });
+      });
+
+      let totalShoukiboReduction = 0;
+      const heirDetails = activeHeirs.map(h => {
+        const ownedAssets = state.assets.filter(a => a.ownerId === h.id);
+        let grossAssets = 0;
+        let debts = 0;
+        let insurance = 0;
+        let shoukiboReduction = 0;
+        let shoukiboApplied = false;
+        const shoukiboNotes = [];
+
+        ownedAssets.forEach(a => {
+          if (a.type === 'debt') {
+            debts += a.amount;
+          } else {
+            grossAssets += a.amount;
+            if (a.type === 'insurance') insurance += a.amount;
+            if ((a.type === 'land_home' || a.type === 'land_rental') && shoukiboAssetStatus[a.id]) {
+              const st = shoukiboAssetStatus[a.id];
+              if (st.applied && st.reduction > 0) {
+                shoukiboReduction += st.reduction;
+                shoukiboApplied = true;
+                shoukiboNotes.push(st.note);
+              }
+            }
+          }
+        });
+
+        totalShoukiboReduction += shoukiboReduction;
+        // 相続放棄した者は相続人ではないため、生命保険金を取得しても非課税枠（500万円×法定相続人数）の適用対象外（相基通12-8）
+        const insuranceExemptForHeir = totalInsurance > 0 && h.isStatutoryHeir && !h.isRenounced
+          ? Math.floor(actualInsuranceExemption * (insurance / totalInsurance))
+          : 0;
+
+        const taxableAcquisition = Math.max(0, grossAssets - debts - shoukiboReduction - insuranceExemptForHeir);
+        return {
+          ...h,
+          ownedAssets,
+          grossAssets,
+          debts,
+          shoukiboReduction,
+          shoukiboApplied,
+          shoukiboNotes,
+          insuranceExemptForHeir,
+          taxableAcquisition,
+          taxAmount: 0
+        };
+      });
+
+      const totalTaxableAcquisition = heirDetails.reduce((sum, h) => sum + h.taxableAcquisition, 0);
+      const taxableBase = Math.max(0, totalTaxableAcquisition - basicDeduction);
+
+      let totalBaseTax = 0;
+      if (taxableBase > 0) {
+        // 相続税の総額計算（相続税法第16条）：相続放棄がなかったものとした法定相続人の数・法定相続分で総額を算出
+        const taxStatutoryHeirs = heirDetails.filter(h => h.isStatutoryHeir);
+        const taxSpouse = taxStatutoryHeirs.find(h => h.role === 'spouse');
+        const taxBloodHeirs = taxStatutoryHeirs.filter(h => h.role !== 'spouse');
+
+        if (taxSpouse && taxBloodHeirs.length === 0) {
+          totalBaseTax += calcProgressiveTax(taxableBase);
+        } else if (taxSpouse && taxBloodHeirs.length > 0) {
+          const hasChild = taxBloodHeirs.some(h => h.category === 'child' || h.isAdoptedByDecedent || h.category === 'grandchild');
+          const hasParent = !hasChild && taxBloodHeirs.some(h => h.category === 'parent');
+          const spouseRatio = hasChild ? 0.5 : (hasParent ? (2 / 3) : 0.75);
+          const bloodRatio = 1 - spouseRatio;
+          totalBaseTax += calcProgressiveTax(taxableBase * spouseRatio);
+          // 血族の法定相続分を均等（代襲孫がいる場合は親の株按分）で計算
+          const bloodShareSum = taxBloodHeirs.reduce((s, h) => s + (h.shareRatio > 0 ? h.shareRatio : (1 / taxBloodHeirs.length)), 0);
+          taxBloodHeirs.forEach(h => {
+            const w = (h.shareRatio > 0 ? h.shareRatio : (1 / taxBloodHeirs.length)) / bloodShareSum;
+            totalBaseTax += calcProgressiveTax(taxableBase * bloodRatio * w);
+          });
+        } else if (taxBloodHeirs.length > 0) {
+          const bloodShareSum = taxBloodHeirs.reduce((s, h) => s + (h.shareRatio > 0 ? h.shareRatio : (1 / taxBloodHeirs.length)), 0);
+          taxBloodHeirs.forEach(h => {
+            const w = (h.shareRatio > 0 ? h.shareRatio : (1 / taxBloodHeirs.length)) / bloodShareSum;
+            totalBaseTax += calcProgressiveTax(taxableBase * w);
+          });
+        }
+      }
+
+      let finalTotalTax = 0;
+      if (totalTaxableAcquisition > 0 && totalBaseTax > 0) {
+        heirDetails.forEach(h => {
+          if (h.taxableAcquisition <= 0) {
+            h.taxAmount = 0;
+            return;
+          }
+          const shareOfEstate = h.taxableAcquisition / totalTaxableAcquisition;
+          let rawTax = totalBaseTax * shareOfEstate;
+
+          if (h.role === 'spouse' && !h.isRenounced) {
+            const spouseLimitAmount = Math.max(16000, totalTaxableAcquisition * h.shareRatio);
+            if (h.taxableAcquisition <= spouseLimitAmount) {
+              rawTax = 0;
+            } else {
+              const taxableSpouseRatio = (h.taxableAcquisition - spouseLimitAmount) / h.taxableAcquisition;
+              rawTax = rawTax * taxableSpouseRatio;
+            }
+          } else if (h.isSurchargeTarget) {
+            rawTax = rawTax * 1.2;
+          }
+
+          h.taxAmount = Math.floor(rawTax);
+          finalTotalTax += h.taxAmount;
+        });
+      }
+
+      return {
+        statutoryCount,
+        basicDeduction,
+        insuranceExemptionLimit,
+        netEstateBeforeExemptions,
+        totalShoukiboReduction,
+        actualInsuranceExemption,
+        taxableBase,
+        finalTotalTax,
+        heirDetails
+      };
+    }
+
+    function calcProgressiveTax(amount) {
+      if (amount <= 0) return 0;
+      if (amount <= 1000) return amount * 0.10;
+      if (amount <= 3000) return amount * 0.15 - 50;
+      if (amount <= 5000) return amount * 0.20 - 200;
+      if (amount <= 10000) return amount * 0.30 - 700;
+      if (amount <= 20000) return amount * 0.40 - 1700;
+      if (amount <= 30000) return amount * 0.45 - 2700;
+      if (amount <= 60000) return amount * 0.50 - 4200;
+      return amount * 0.55 - 7200;
+    }
+
+    // ==========================================
+    // 3. UIレンダリング＆SVGライン接続エンジン
+    // ==========================================
+    function renderAll() {
+      const result = calculateInheritanceTax();
+      setTextById('tree-title-name', state.decedent.name);
+      setTextById('statutory-heir-count', result.statutoryCount);
+      setTextById('basic-deduction-display', result.basicDeduction.toLocaleString());
+
+      renderUnassignedPool(result);
+      renderFormalFamilyTree(result);
+      renderTaxSummary(result);
+
+      requestAnimationFrame(() => drawFamilyTreeConnectors());
+    }
+
+    function createAssetCardHTML(asset, result, isCompact = false) {
+      const meta = ASSET_TYPE_META[asset.type] || ASSET_TYPE_META.other_asset;
+      const isSelected = state.selectedAssetId === asset.id;
+      const isDebt = asset.type === 'debt';
+      const areaBadge = (asset.area > 0 && (asset.type === 'land_home' || asset.type === 'land_rental' || asset.type === 'land_other'))
+        ? `<span class="text-[10px] text-slate-500">(${asset.area}㎡)</span>`
+        : '';
+
+      return `
+        <div
+          draggable="true"
+          ondragstart="handleAssetDragStart(event, '${asset.id}')"
+          ondragend="handleAssetDragEnd(event)"
+          onclick="toggleSelectAsset(event, '${asset.id}')"
+          class="group relative rounded-xl border ${isSelected ? 'border-indigo-600 ring-2 ring-indigo-200 bg-indigo-50/60' : 'border-slate-200 bg-white hover:border-indigo-300'} p-2 shadow-2xs cursor-grab active:cursor-grabbing transition select-none"
+        >
+          <div class="flex items-center justify-between gap-1">
+            <span class="px-1.5 py-0.5 rounded border text-[9px] font-bold ${meta.badgeColor}">
+              ${meta.icon} ${meta.label}
+            </span>
+            <div class="flex items-center gap-0.5 no-print">
+              ${asset.amount >= 2 ? `<button type="button" onclick="openSplitModal(event, '${asset.id}')" class="px-1 py-0.2 rounded hover:bg-slate-100 text-[10px] text-slate-500 hover:text-indigo-600 font-bold" title="財産を2つに分割">✂️</button>` : ''}
+              <button type="button" onclick="deleteAsset(event, '${asset.id}')" class="px-1 py-0.2 rounded hover:bg-rose-50 text-[10px] text-slate-400 hover:text-rose-600 font-bold" title="削除">✕</button>
+            </div>
+          </div>
+          <div class="mt-1 flex items-baseline justify-between gap-1">
+            <span class="text-[11px] font-bold text-slate-800 truncate">${asset.name} ${areaBadge}</span>
+            <span class="text-xs font-black shrink-0 ${isDebt ? 'text-rose-600' : 'text-slate-900'}">
+              ${isDebt ? '▲' : ''}${asset.amount.toLocaleString()}万
+            </span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderUnassignedPool(result) {
+      const poolEl = document.getElementById('unassigned-pool');
+      const countEl = document.getElementById('unassigned-count');
+      if (!poolEl) return;
+
+      const unassigned = state.assets.filter(a => a.ownerId === 'unassigned');
+      if (countEl) countEl.textContent = `${unassigned.length}件`;
+
+      if (unassigned.length === 0) {
+        poolEl.innerHTML = `<div class="py-4 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-xl">すべての遺産が配分されました</div>`;
+        return;
+      }
+      poolEl.innerHTML = unassigned.map(a => createAssetCardHTML(a, result, false)).join('');
+    }
+
+    function drawFamilyTreeConnectors() {
+      const container = document.getElementById('formal-family-tree');
+      if (!container || !container.firstElementChild) return;
+      const root = container.firstElementChild;
+
+      const oldSvg = root.querySelector('#tree-connector-svg');
+      if (oldSvg) oldSvg.remove();
+
+      const scale = state.treeZoom || 1;
+      const rootRect = root.getBoundingClientRect();
+      const width = Math.round(root.scrollWidth);
+      const height = Math.round(root.scrollHeight);
+      if (width === 0 || height === 0) return;
+
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.id = 'tree-connector-svg';
+      svg.setAttribute('width', width);
+      svg.setAttribute('height', height);
+      svg.style.position = 'absolute';
+      svg.style.top = '0';
+      svg.style.left = '0';
+      svg.style.pointerEvents = 'none';
+      svg.style.zIndex = '1';
+
+      const getBox = (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          x: (r.left - rootRect.left + r.width / 2) / scale,
+          y: (r.top - rootRect.top + r.height / 2) / scale,
+          top: (r.top - rootRect.top) / scale,
+          bottom: (r.bottom - rootRect.top) / scale,
+          left: (r.left - rootRect.left) / scale,
+          right: (r.right - rootRect.left) / scale
+        };
+      };
+
+      const addLine = (x1, y1, x2, y2, color = '#334155', strokeWidth = 2, dash = '') => {
+        const line = document.createElementNS(svgNS, 'line');
+        line.setAttribute('x1', x1);
+        line.setAttribute('y1', y1);
+        line.setAttribute('x2', x2);
+        line.setAttribute('y2', y2);
+        line.setAttribute('stroke', color);
+        line.setAttribute('stroke-width', strokeWidth);
+        if (dash) line.setAttribute('stroke-dasharray', dash);
+        svg.appendChild(line);
+      };
+
+      const decEl = root.querySelector('[onclick*="decedent"]');
+      if (!decEl) return;
+      const dec = getBox(decEl);
+
+      const parentColEl = root.querySelector('[data-gen-col="parent-gen"]');
+      const selfColEl = root.querySelector('[data-gen-col="self-gen"]');
+      const childColEl = root.querySelector('[data-gen-col="child-grandchild-gen"]');
+      const parentCol = parentColEl ? getBox(parentColEl) : null;
+      const selfCol = selfColEl ? getBox(selfColEl) : dec;
+      const childCol = childColEl ? getBox(childColEl) : null;
+
+      const leftGutterX = parentCol ? (parentCol.right + selfCol.left) / 2 : (selfCol.left - 18);
+      const rightGutterX = childCol ? (selfCol.right + childCol.left) / 2 : (selfCol.right + 18);
+
+      const spouseEl = root.querySelector('[data-heir-id="spouse"]');
+      let marriageOriginX = dec.right;
+      let marriageOriginY = dec.y;
+
+      // 1. 被相続人と配偶者の婚姻二重線
+      if (spouseEl) {
+        const sp = getBox(spouseEl);
+        const yTop = Math.min(dec.bottom, sp.bottom);
+        const yBottom = Math.max(dec.top, sp.top);
+        const mx = (dec.x + sp.x) / 2;
+        addLine(mx - 3, yTop, mx - 3, yBottom, '#1e293b', 2);
+        addLine(mx + 3, yTop, mx + 3, yBottom, '#1e293b', 2);
+        marriageOriginX = mx + 3;
+        marriageOriginY = (yTop + yBottom) / 2;
+      }
+
+      const activeHeirs = getActiveHeirs();
+
+      // 2. 父母（第2順位・直系尊属）→ 被相続人左端への接続
+      const parentEls = activeHeirs
+        .filter(h => h.category === 'parent')
+        .map(h => root.querySelector(`[data-heir-id="${h.id}"]`))
+        .filter(Boolean);
+
+      if (parentEls.length > 0) {
+        const pBoxes = parentEls.map(getBox);
+        const maxPRight = Math.max(...pBoxes.map(p => p.right));
+        const branchX = Math.max(maxPRight + 16, leftGutterX - 4);
+        if (pBoxes.length >= 2) {
+          const yTop = Math.min(pBoxes[0].bottom, pBoxes[1].bottom);
+          const yBottom = Math.max(pBoxes[0].top, pBoxes[1].top);
+          const px = (pBoxes[0].x + pBoxes[1].x) / 2;
+          const pMidY = (yTop + yBottom) / 2;
+          addLine(px - 3, yTop, px - 3, yBottom, '#1e293b', 2);
+          addLine(px + 3, yTop, px + 3, yBottom, '#1e293b', 2);
+          addLine(px + 3, pMidY, branchX, pMidY, '#1e293b', 2);
+          addLine(branchX, pMidY, branchX, dec.y, '#1e293b', 2);
+          addLine(branchX, dec.y, dec.left, dec.y, '#1e293b', 2);
+        } else {
+          const p = pBoxes[0];
+          addLine(p.right, p.y, branchX, p.y, '#1e293b', 2);
+          addLine(branchX, p.y, branchX, dec.y, '#1e293b', 2);
+          addLine(branchX, dec.y, dec.left, dec.y, '#1e293b', 2);
+        }
+      }
+
+      // 3. おじ・おば（左列：親世代）→ 各カード右端から外側余白通道を通って被相続人左端へ接続
+      const uncleEls = activeHeirs
+        .filter(h => h.category === 'uncle_aunt')
+        .map(h => root.querySelector(`[data-heir-id="${h.id}"]`))
+        .filter(Boolean);
+
+      if (uncleEls.length > 0) {
+        const uBoxes = uncleEls.map(getBox);
+        const maxURight = Math.max(...uBoxes.map(u => u.right));
+        const channelX = Math.max(maxURight + 14, leftGutterX);
+        const targetY = dec.y + 10;
+        uBoxes.forEach(u => {
+          addLine(u.right, u.y, channelX, u.y, '#64748b', 1.8, '4 3');
+          addLine(channelX, u.y, channelX, targetY, '#64748b', 1.8, '4 3');
+        });
+        addLine(channelX, targetY, dec.left, targetY, '#64748b', 1.8, '4 3');
+      }
+
+      // 4. 兄弟姉妹（本人世代上部）→ 本人列の左側外側通道を通って接続（カードに被らないルート）
+      const siblingEls = activeHeirs
+        .filter(h => h.category === 'sibling')
+        .map(h => root.querySelector(`[data-heir-id="${h.id}"]`))
+        .filter(Boolean);
+
+      if (siblingEls.length > 0) {
+        const sBoxes = siblingEls.map(getBox);
+        const minSLeft = Math.min(...sBoxes.map(s => s.left), dec.left);
+        const railX = minSLeft - 14;
+        const decAttachY = dec.y - 10;
+        addLine(dec.left, decAttachY, railX, decAttachY, '#475569', 2);
+        sBoxes.forEach(s => {
+          addLine(railX, decAttachY, railX, s.y, '#475569', 2);
+          addLine(railX, s.y, s.left, s.y, '#475569', 2);
+        });
+      }
+
+      // 5. 婚姻二重線中央から右の子（第1順位）への直角分岐線（本人列と子列の間のガターを通過）
+      const childEls = activeHeirs
+        .filter(h => h.category === 'child')
+        .map(h => root.querySelector(`[data-heir-id="${h.id}"]`))
+        .filter(Boolean);
+
+      if (childEls.length > 0) {
+        const cBoxes = childEls.map(getBox);
+        const branchX = rightGutterX - 8;
+
+        addLine(marriageOriginX, marriageOriginY, branchX, marriageOriginY, '#1e293b', 2);
+        const minY = Math.min(marriageOriginY, ...cBoxes.map(c => c.y));
+        const maxY = Math.max(marriageOriginY, ...cBoxes.map(c => c.y));
+        addLine(branchX, minY, branchX, maxY, '#1e293b', 2);
+        cBoxes.forEach(c => {
+          addLine(branchX, c.y, c.left, c.y, '#1e293b', 2);
+        });
+      }
+
+      // 6. 孫・甥姪および普通養子縁組の接続線（各カードに被らない余白通道ルート）
+      const childZoneEl = root.querySelector('[data-zone="child-zone"]');
+      const grandchildZoneEl = root.querySelector('[data-zone="grandchild-zone"]');
+      const childGrandchildGutterX = (childZoneEl && grandchildZoneEl)
+        ? (getBox(childZoneEl).right + getBox(grandchildZoneEl).left) / 2
+        : null;
+
+      activeHeirs.forEach((h, idx) => {
+        if ((h.category === 'grandchild' || h.category === 'nephew_niece') && h.parentId && h.parentId !== 'decedent') {
+          const parentEl = root.querySelector(`[data-heir-id="${h.parentId}"]`);
+          const childEl = root.querySelector(`[data-heir-id="${h.id}"]`);
+          if (parentEl && childEl) {
+            const p = getBox(parentEl);
+            const c = getBox(childEl);
+            const midX = (h.category === 'grandchild' && childGrandchildGutterX)
+              ? childGrandchildGutterX
+              : rightGutterX;
+            addLine(p.right, p.y, midX, p.y, '#1e293b', 2);
+            addLine(midX, p.y, midX, c.y, '#1e293b', 2);
+            addLine(midX, c.y, c.left, c.y, '#1e293b', 2);
+          }
+        }
+        if (h.isAdoptedByDecedent && h.category !== 'child') {
+          const childEl = root.querySelector(`[data-heir-id="${h.id}"]`);
+          if (childEl) {
+            const c = getBox(childEl);
+            const adoptX = rightGutterX + 6;
+            const adoptOriginY = marriageOriginY + 8;
+            addLine(marriageOriginX, adoptOriginY, adoptX, adoptOriginY, '#4f46e5', 2, '5 3');
+            addLine(adoptX, adoptOriginY, adoptX, c.y, '#4f46e5', 2, '5 3');
+            addLine(adoptX, c.y, c.left, c.y, '#4f46e5', 2, '5 3');
+          }
+        }
+      });
+
+      // 7. いとこ・はとこ・姻族（カード上を横切らない余白通道ルーティング）
+      activeHeirs.forEach(h => {
+        if (!['cousin', 'second_cousin', 'in_law'].includes(h.category)) return;
+        const targetEl = root.querySelector(`[data-heir-id="${h.id}"]`);
+        if (!targetEl) return;
+        const t = getBox(targetEl);
+
+        const parentEl = (h.parentId && h.parentId !== 'decedent')
+          ? root.querySelector(`[data-heir-id="${h.parentId}"]`)
+          : null;
+        const anchor = parentEl ? getBox(parentEl) : (h.category === 'in_law' && spouseEl ? getBox(spouseEl) : dec);
+        const color = h.category === 'in_law' ? '#0d9488' : '#64748b';
+
+        if (h.category === 'cousin' && parentEl) {
+          // おじ・おば（左列右端）→ 左ガターを通って本人列の下部通道からいとこ左端へ接続
+          const gutterX = leftGutterX - 4;
+          addLine(anchor.right, anchor.y, gutterX, anchor.y, color, 1.8, '4 3');
+          addLine(gutterX, anchor.y, gutterX, t.y, color, 1.8, '4 3');
+          addLine(gutterX, t.y, t.left, t.y, color, 1.8, '4 3');
+        } else {
+          // 右列への接続：本人列と子列の間の右ガターを通過して左端へ接続
+          const gutterX = rightGutterX + 10;
+          addLine(anchor.right, anchor.y, gutterX, anchor.y, color, 1.8, '4 3');
+          addLine(gutterX, anchor.y, gutterX, t.y, color, 1.8, '4 3');
+          addLine(gutterX, t.y, t.left, t.y, color, 1.8, '4 3');
+        }
+      });
+
+      root.insertBefore(svg, root.firstChild);
+    }
+
+    function renderHeirDropCard(heir, result) {
+      const isTarget = state.selectedAssetId !== null;
+      const assetsHTML = heir.ownedAssets.length > 0
+        ? heir.ownedAssets.map(a => createAssetCardHTML(a, result, true)).join('')
+        : `<div class="py-2.5 text-center text-[11px] text-slate-400 border border-dashed border-slate-200 rounded-lg">財産カードをここへドロップ</div>`;
+
+      const subButtons = [];
+      if (heir.category === 'child') {
+        subButtons.push({ cat: 'grandchild', label: '＋ この人の子（孫）を追加' });
+        subButtons.push({ cat: 'in_law', label: '＋ 配偶者（姻族）を追加' });
+      } else if (heir.category === 'sibling') {
+        subButtons.push({ cat: 'nephew_niece', label: '＋ この人の子（甥・姪）を追加' });
+        subButtons.push({ cat: 'in_law', label: '＋ 配偶者（姻族）を追加' });
+      } else if (heir.category === 'uncle_aunt') {
+        subButtons.push({ cat: 'cousin', label: '＋ この人の子（いとこ）を追加' });
+      } else if (heir.category === 'cousin') {
+        subButtons.push({ cat: 'second_cousin', label: '＋ この人の子（はとこ）を追加' });
+        subButtons.push({ cat: 'in_law', label: '＋ 配偶者（姻族）を追加' });
+      } else if (heir.category === 'spouse' || heir.category === 'parent') {
+        subButtons.push({ cat: 'in_law', label: '＋ 親族（姻族）を追加' });
+      }
+
+      let parentBadgeHTML = '';
+      if (heir.parentId && heir.parentId !== 'decedent') {
+        const parentObj = heir.parentId === 'spouse'
+          ? { name: state.spouseInfo.name }
+          : state.relatives.find(r => r.id === heir.parentId);
+        if (parentObj) {
+          const linkText = heir.category === 'in_law' ? `${parentObj.name} の姻族` : `${parentObj.name} の子`;
+          parentBadgeHTML = `<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[9px] font-bold text-slate-600">🔗 ${linkText}</div>`;
+        }
+      }
+      if (heir.isAdoptedByDecedent) {
+        const adoptTypeLabel = heir.adoptionType === 'special'
+          ? '特別養子（実子扱い）'
+          : (heir.adoptionType === 'stepchild' ? '配偶者の連れ子養子（実子扱い）' : `普通養子（算入上限${heir.ordinaryAdoptedLimit}人）`);
+        parentBadgeHTML += `<div class="mt-1 ml-1 inline-block px-1.5 py-0.5 rounded bg-indigo-100 border border-indigo-300 text-[9px] font-bold text-indigo-800">📜 ${adoptTypeLabel}</div>`;
+      }
+      if (heir.isDualStatusAdoptedDaishu) {
+        parentBadgeHTML += `<div class="mt-1 ml-1 inline-block px-1.5 py-0.5 rounded bg-purple-100 border border-purple-300 text-[9px] font-bold text-purple-900">⚖️ 二重資格（養子＋代襲相続分合算／税法頭数1人）</div>`;
+      }
+      if (heir.isAdoptedTaxExcluded) {
+        parentBadgeHTML += `<div class="mt-1 ml-1 inline-block px-1.5 py-0.5 rounded bg-amber-100 border border-amber-400 text-[9px] font-bold text-amber-900">⚠️ 税法上の養子算入上限（${heir.ordinaryAdoptedLimit}人）超過のため基礎控除等の頭数外</div>`;
+      }
+      if (heir.isRenounced) {
+        parentBadgeHTML += `<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-rose-100 border border-rose-400 text-[9px] font-bold text-rose-900">🚫 相続放棄（民法上の相続権なし・代襲なし／基礎控除人数には算入）</div>`;
+      }
+      if (heir.isParentRenounced && heir.category === 'grandchild') {
+        parentBadgeHTML += `<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-[9px] font-bold text-slate-600">ℹ️ 親が相続放棄のため代襲相続は発生しません</div>`;
+      }
+      if (heir.isPredeceased) {
+        const deathText = heir.deathDate ? `（${heir.deathDate} 死亡）` : '（相続開始前死亡）';
+        parentBadgeHTML += `<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-slate-200 border border-slate-400 text-[9px] font-bold text-slate-700">⚠️ 被代襲者・死亡${deathText}</div>`;
+      } else if (heir.isSubsequentDeath) {
+        parentBadgeHTML += `<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-amber-100 border border-amber-400 text-[9px] font-bold text-amber-900">⚠️ 被相続人より後に死亡（数次相続のため代襲外）</div>`;
+      } else if (heir.isDeceasedBeforeDecedent) {
+        const deathText = heir.deathDate ? `（${heir.deathDate} 死亡）` : '';
+        parentBadgeHTML += `<div class="mt-1 inline-block px-1.5 py-0.5 rounded bg-slate-200 border border-slate-400 text-[9px] font-bold text-slate-700">⚠️ 死亡${deathText}</div>`;
+      }
+      if (heir.isDaishuHeir) {
+        const fetusNote = heir.isFetusDaishu ? '・胎児（民法886条）' : '';
+        parentBadgeHTML += `<div class="mt-1 ml-1 inline-block px-1.5 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-[9px] font-bold text-emerald-800">✅ 親死亡により代襲相続人${fetusNote}</div>`;
+      } else if (heir.isUnbornExcluded) {
+        parentBadgeHTML += `<div class="mt-1 ml-1 inline-block px-1.5 py-0.5 rounded bg-rose-100 border border-rose-300 text-[9px] font-bold text-rose-800">⚠️ 相続開始後出生（未懐胎のため代襲対象外）</div>`;
+      }
+
+      const isExtendedBoxMember = ['grandchild', 'nephew_niece', 'cousin', 'second_cousin', 'in_law', 'other'].includes(heir.category);
+      const quickCategorySwitcherHTML = isExtendedBoxMember ? `
+        <select
+          onclick="event.stopPropagation()"
+          onchange="changeExtendedCategory(event, '${heir.id}', this.value)"
+          class="mt-1 w-full rounded border border-amber-300 bg-amber-50/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 focus:outline-none no-print"
+          title="続柄・区分を切り替え"
+        >
+          <option value="grandchild" ${heir.category === 'grandchild' ? 'selected' : ''}>区分: 孫（直系卑属）</option>
+          <option value="nephew_niece" ${heir.category === 'nephew_niece' ? 'selected' : ''}>区分: 甥・姪（3親等）</option>
+          <option value="cousin" ${heir.category === 'cousin' ? 'selected' : ''}>区分: いとこ（4親等）</option>
+          <option value="second_cousin" ${heir.category === 'second_cousin' ? 'selected' : ''}>区分: はとこ（6親等）</option>
+          <option value="in_law" ${heir.category === 'in_law' ? 'selected' : ''}>区分: 姻族（3親等内）</option>
+          <option value="other" ${heir.category === 'other' ? 'selected' : ''}>区分: 他人（受遺者）</option>
+        </select>
+      ` : '';
+
+      return `
+        <div
+          data-heir-id="${heir.id}"
+          ondragover="handleHeirCardDragOver(event, '${heir.id}')"
+          ondragleave="handleHeirCardDragLeave(event)"
+          ondrop="handleHeirCardDrop(event, '${heir.id}')"
+          onclick="handleAssignSelectedAsset('${heir.id}')"
+          class="drop-zone relative z-10 min-w-[205px] max-w-[240px] bg-white rounded-2xl border-2 ${isTarget ? 'border-indigo-400 ring-2 ring-indigo-100 cursor-pointer' : 'border-slate-300'} p-2.5 shadow-xs transition flex flex-col justify-between"
+        >
+          <div
+            draggable="true"
+            ondragstart="handleHeirDragStart(event, '${heir.id}')"
+            ondragend="handleHeirDragEnd(event)"
+            onclick="openPersonEditModal(event, '${heir.id}')"
+            class="cursor-pointer pb-1.5 mb-1.5 border-b border-slate-100 group/person"
+            title="クリックで詳細編集 ／ ドラッグで続柄・系統を移動"
+          >
+            <div class="flex items-center justify-between gap-1">
+              <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-extrabold">
+                ${heir.relationship}
+              </span>
+              <div class="flex items-center gap-1 no-print">
+                ${heir.isSurchargeTarget ? `<span class="px-1 py-0.2 rounded bg-rose-50 text-rose-700 text-[9px] font-bold">2割加算</span>` : ''}
+                <span class="text-[10px] text-indigo-500 opacity-0 group-hover/person:opacity-100 transition">✎</span>
+                <button type="button" onclick="removeHeir(event, '${heir.id}')" class="w-4 h-4 rounded hover:bg-rose-100 text-slate-400 hover:text-rose-600 text-[11px] flex items-center justify-center font-bold" title="削除">✕</button>
+              </div>
+            </div>
+
+            <div class="text-sm font-extrabold text-slate-900 mt-1 flex items-center justify-between">
+              <span>${heir.name}</span>
+              ${(heir.isStatutoryHeir || heir.isCivilLawActiveHeir) ? `<span class="text-[10px] font-bold ${heir.isRenounced ? 'text-rose-600' : 'text-slate-500'}">${heir.isRenounced ? '放棄（法定 0）' : `法定 ${heir.shareLabel}`}</span>` : ''}
+            </div>
+            <div class="text-[10px] text-slate-500 mt-0.5">${heir.birthDate || ''}</div>
+            ${parentBadgeHTML}
+            ${quickCategorySwitcherHTML}
+          </div>
+
+          ${(heir.category === 'child' || heir.category === 'grandchild') ? `
+            <div class="mb-1.5 no-print">
+              <button
+                type="button"
+                onclick="toggleCohabit(event, '${heir.id}')"
+                class="w-full py-1 px-2 rounded-lg text-[10px] font-bold border transition ${heir.isCohabiting ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'}"
+              >
+                ${heir.isCohabiting ? '🏠 同居親族（特例可）' : '別居（特例対象外）'}
+              </button>
+            </div>
+          ` : ''}
+
+          <div class="space-y-1.5 flex-1">
+            ${assetsHTML}
+          </div>
+
+          <div class="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span class="text-slate-500">取得: <strong class="text-slate-800">${heir.grossAssets.toLocaleString()}万</strong></span>
+            <span class="text-indigo-700 font-extrabold">税額: ${heir.taxAmount.toLocaleString()}万</span>
+          </div>
+
+          ${subButtons.length > 0 ? `
+            <div class="mt-1.5 pt-1.5 border-t border-dashed border-slate-200 flex flex-col gap-1 no-print">
+              ${subButtons.map(btn => `
+                <button
+                  type="button"
+                  onclick="addChildToHeir(event, '${heir.id}', '${btn.cat}')"
+                  class="w-full py-1 px-2 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-[10px] font-bold transition text-left"
+                >
+                  ${btn.label}
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderUnifiedAddSlot(category, title, subtitle, hasExisting = false, onClickFn = null) {
+      const clickAttr = onClickFn ? `onclick="${onClickFn}"` : `onclick="addRelativeOrOther('${category}')"`;
+      if (hasExisting) {
+        return `
+          <button
+            type="button"
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, '${category}')"
+            ${clickAttr}
+            class="no-print add-slot-item w-full py-1.5 px-2.5 rounded-xl border-2 border-dashed border-slate-300 bg-white/80 hover:border-indigo-400 hover:bg-indigo-50/50 text-slate-500 hover:text-indigo-700 flex items-center justify-center gap-1.5 transition select-none shrink-0"
+            title="${title}を追加"
+          >
+            <span class="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-xs font-bold">＋</span>
+            <span class="text-[11px] font-bold">${title}追加</span>
+          </button>
+        `;
+      }
+      return `
+        <div
+          ondragover="handleGenZoneDragOver(event)"
+          ondragleave="handleGenZoneDragLeave(event)"
+          ondrop="handleGenZoneDrop(event, '${category}')"
+          ${clickAttr}
+          class="no-print add-slot-item min-w-[165px] max-w-[205px] rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 hover:border-indigo-400 hover:bg-indigo-50/40 p-2.5 flex flex-col items-center justify-center text-center cursor-pointer transition select-none shrink-0"
+        >
+          <div class="w-6 h-6 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold mb-1">＋</div>
+          <div class="text-xs font-bold text-slate-700">${title}</div>
+          <div class="text-[10px] text-slate-400 mt-0.5 leading-tight">${subtitle}</div>
+        </div>
+      `;
+    }
+
+    function renderFormalFamilyTree(result) {
+      const container = document.getElementById('formal-family-tree');
+      if (!container) return;
+
+      const spouseHeir = result.heirDetails.find(h => h.role === 'spouse');
+      const parentHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'parent');
+      const uncleAuntHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'uncle_aunt');
+      const siblingHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'sibling');
+      const cousinHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'cousin');
+      const otherHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'other');
+      const childHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'child');
+      const nephewNieceHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'nephew_niece');
+      const inLawHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'in_law');
+      const secondCousinHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'second_cousin');
+      const grandchildHeirs = result.heirDetails.filter(h => h.role === 'relative' && h.category === 'grandchild');
+
+      const scale = state.treeZoom || 1;
+      let html = `<div style="transform: scale(${scale}); transform-origin: top left; width: ${Math.round(100 / scale)}%;" class="min-w-max flex flex-row items-center gap-12 py-3 px-3 select-none">`;
+
+      // ==========================================
+      // 【第1列（左端）：親世代】上：父母（直系） / 下：おじ・おば（傍系）
+      // ==========================================
+      html += `
+        <div data-gen-col="parent-gen" class="relative z-10 flex flex-col items-center gap-5 shrink-0">
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'parent')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-indigo-700 mb-2">◀ 父母（第2順位・直系尊属）</div>
+            <div class="flex flex-col items-stretch gap-5">
+              ${parentHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('parent', '父母', 'D&D移動 / クリック追加', parentHeirs.length > 0)}
+            </div>
+          </div>
+
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'uncle_aunt')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-slate-500 mb-2">◀ おじ・おば（3親等傍系）</div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${uncleAuntHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('uncle_aunt', 'おじ・おば', 'D&D移動 / クリック追加', uncleAuntHeirs.length > 0)}
+            </div>
+          </div>
+        </div>
+      `;
+
+      // ==========================================
+      // 【第2列（中央左）：本人世代】上：兄弟姉妹 / 中央：被相続人 ║ 配偶者 / 下：いとこ・受遺者
+      // ==========================================
+      html += `
+        <div data-gen-col="self-gen" class="relative z-10 flex flex-col items-center gap-5 shrink-0">
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'sibling')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="w-full flex items-center justify-between gap-2 mb-2">
+              <span class="text-[10px] font-bold text-slate-500">▲ 兄弟姉妹（第3順位）</span>
+              ${state.manualOrderCategories['sibling'] ? `<button type="button" onclick="resetCategoryOrder('sibling')" class="no-print px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[9px] font-bold border border-indigo-200 transition">🕒 生年月日順に戻す</button>` : ''}
+            </div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${siblingHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('sibling', '兄弟姉妹', 'D&D移動 / クリック追加', siblingHeirs.length > 0)}
+            </div>
+          </div>
+
+          <div class="flex flex-col items-center gap-7">
+            <div
+              onclick="openPersonEditModal(event, 'decedent')"
+              class="relative z-10 min-w-[230px] max-w-[260px] bg-slate-900 hover:bg-slate-800 text-white rounded-2xl p-3.5 shadow-md border-2 border-slate-700 hover:border-indigo-400 shrink-0 cursor-pointer transition group/dec"
+              title="クリックして被相続人の詳細情報（本籍・住所・死亡日等）を編集"
+            >
+              <div class="flex items-center justify-between mb-1">
+                <span class="px-2 py-0.5 rounded bg-slate-700 text-slate-200 text-[10px] font-bold">被相続人</span>
+                <span class="text-[10px] text-slate-400">${state.decedent.deathDate} 死亡</span>
+              </div>
+              <div class="text-base font-extrabold tracking-wide flex items-center justify-between">
+                <span>${state.decedent.name}</span>
+                <span class="text-xs text-indigo-300 opacity-75 group-hover/dec:opacity-100 no-print">✎ 編集</span>
+              </div>
+              <div class="text-[10px] text-slate-300 mt-1 space-y-0.5">
+                <div>本籍: ${state.decedent.domicile}</div>
+                <div>住所: ${state.decedent.address}</div>
+                <div>出生: ${state.decedent.birthDate}</div>
+              </div>
+            </div>
+
+            ${spouseHeir
+              ? renderHeirDropCard(spouseHeir, result)
+              : renderUnifiedAddSlot('spouse', '配偶者', 'D&D移動 / クリック追加', false, 'enableSpouseFromSlot()')
+            }
+          </div>
+
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'cousin')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-slate-500 mb-2">▼ いとこ（おじ・おばの子・4親等）</div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${cousinHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('cousin', 'いとこ', 'D&D移動 / クリック追加', cousinHeirs.length > 0)}
+            </div>
+          </div>
+
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'other')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-slate-600 mb-2">▼ 受遺者（他人・法人・特別縁故者）</div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${otherHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('other', '他人・受遺者', '友人・法人・寄付先等', otherHeirs.length > 0)}
+            </div>
+          </div>
+        </div>
+      `;
+
+      // ==========================================
+      // 【第3列〜第4列（右側）：子世代 ＆ 孫世代】
+      // 孫は「子」の枠内には入れず、右隣の独立した列（同じ高さの平行行）に切り離して配置
+      // ==========================================
+      const assignedGrandchildIds = new Set();
+      const childRowsMeta = childHeirs.map(c => {
+        const myGrandchildren = grandchildHeirs.filter(g => g.parentId === c.id);
+        myGrandchildren.forEach(g => assignedGrandchildIds.add(g.id));
+        return { child: c, grandchildren: myGrandchildren };
+      });
+      const unassignedGrandchildren = grandchildHeirs.filter(g => !assignedGrandchildIds.has(g.id));
+      const hasAnyGrandchildren = grandchildHeirs.length > 0;
+
+      html += `
+        <div data-gen-col="child-grandchild-gen" class="relative z-10 flex flex-col items-start gap-5 shrink-0">
+          <!-- 上部レーン：甥・姪（兄弟姉妹の子） -->
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'nephew_niece')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-slate-500 mb-2">▶ 甥・姪（兄弟姉妹の子）</div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${nephewNieceHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('nephew_niece', '甥・姪', 'D&D移動 / クリック追加', nephewNieceHeirs.length > 0)}
+            </div>
+          </div>
+
+          <!-- 中央レーン：直系卑属（左：子の枠 ／ 右：切り離された独立した孫エリア） -->
+          <div class="flex flex-row items-center gap-14">
+            <!-- 子の独立枠（子カードの枚数・実サイズにぴったり合わせて伸縮） -->
+            <div
+              data-zone="child-zone"
+              ondragover="handleGenZoneDragOver(event)"
+              ondragleave="handleGenZoneDragLeave(event)"
+              ondrop="handleGenZoneDrop(event, 'child')"
+              class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition self-center"
+            >
+              <div class="w-full flex items-center justify-between gap-2 mb-2">
+                <span class="text-[10px] font-bold text-indigo-700">▶ 子（第1順位・直系卑属）</span>
+                ${state.manualOrderCategories['child'] ? `<button type="button" onclick="resetCategoryOrder('child')" class="no-print px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[9px] font-bold border border-indigo-200 transition">🕒 生年月日順に戻す</button>` : ''}
+              </div>
+              <div class="flex flex-col items-stretch gap-3">
+                ${childRowsMeta.map(row => renderHeirDropCard(row.child, result)).join('')}
+                ${renderUnifiedAddSlot('child', '子', 'D&D移動 / クリック追加', childHeirs.length > 0)}
+              </div>
+            </div>
+
+            <!-- 孫の独立エリア（孫カードの枚数・実サイズにぴったり合わせて伸縮） -->
+            <div
+              data-zone="grandchild-zone"
+              ondragover="handleGenZoneDragOver(event)"
+              ondragleave="handleGenZoneDragLeave(event)"
+              ondrop="handleGenZoneDrop(event, 'grandchild')"
+              class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition self-center"
+            >
+              <div class="text-[10px] font-bold text-indigo-700 mb-2">▶ 孫</div>
+              <div class="flex flex-col items-stretch gap-3">
+                ${childRowsMeta.flatMap(row => row.grandchildren).map(g => renderHeirDropCard(g, result)).join('')}
+                ${unassignedGrandchildren.map(g => renderHeirDropCard(g, result)).join('')}
+                ${renderUnifiedAddSlot('grandchild', '孫', 'D&D移動 / クリック追加', hasAnyGrandchildren)}
+              </div>
+            </div>
+          </div>
+
+          <!-- 下部レーン：姻族（子の配偶者等） -->
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'in_law')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-teal-700 mb-2">▶ 姻族（子の配偶者等）</div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${inLawHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('in_law', '姻族', 'D&D移動 / クリック追加', inLawHeirs.length > 0)}
+            </div>
+          </div>
+
+          <!-- 下部レーン：はとこ（いとこの子・6親等傍系） -->
+          <div
+            ondragover="handleGenZoneDragOver(event)"
+            ondragleave="handleGenZoneDragLeave(event)"
+            ondrop="handleGenZoneDrop(event, 'second_cousin')"
+            class="gen-drop-zone flex flex-col items-center p-2.5 rounded-2xl border border-slate-200 bg-slate-50/40 transition"
+          >
+            <div class="text-[10px] font-bold text-slate-500 mb-2">▶ はとこ（いとこの子・6親等）</div>
+            <div class="flex flex-col items-stretch gap-3">
+              ${secondCousinHeirs.map(h => renderHeirDropCard(h, result)).join('')}
+              ${renderUnifiedAddSlot('second_cousin', 'はとこ', 'D&D移動 / クリック追加', secondCousinHeirs.length > 0)}
+            </div>
+          </div>
+        </div>
+      `;
+
+      html += `</div>`;
+      container.innerHTML = html;
+    }
+
+    function renderTaxSummary(result) {
+      setTextById('summary-total-tax', result.finalTotalTax.toLocaleString());
+      setTextById('summary-net-estate', `${result.netEstateBeforeExemptions.toLocaleString()} 万円`);
+      setTextById('summary-shoukibo', `▲ ${result.totalShoukiboReduction.toLocaleString()} 万円`);
+      setTextById('summary-basic-deduction', `▲ ${result.basicDeduction.toLocaleString()} 万円`);
+      setTextById('summary-taxable-base', `${result.taxableBase.toLocaleString()} 万円`);
+
+      const bannerEl = document.getElementById('special-status-banner');
+      if (bannerEl) {
+        const shoukiboHeirs = result.heirDetails.filter(h => h.shoukiboApplied);
+        if (shoukiboHeirs.length > 0) {
+          const detailsText = shoukiboHeirs
+            .map(h => `${h.name}（${h.shoukiboNotes.join('・')}）`)
+            .join(' ／ ');
+          bannerEl.className = 'p-3 rounded-xl border text-xs bg-emerald-50 border-emerald-200 text-emerald-900';
+          bannerEl.innerHTML = `<div class="font-extrabold">✅ 小規模宅地等の特例 適用中（▲${result.totalShoukiboReduction.toLocaleString()}万円減額）</div><div class="text-[11px] mt-0.5">${detailsText}</div>`;
+        } else {
+          bannerEl.className = 'p-3 rounded-xl border text-xs bg-slate-50 border-slate-200 text-slate-700';
+          bannerEl.innerHTML = `<div class="font-bold">💡 特例判定ステータス</div><div class="text-[11px] mt-0.5">自宅土地（配偶者・同居親族で80%減）や貸付事業用宅地（親族取得で50%減・200㎡上限）を配分すると自動減額されます。</div>`;
+        }
+      }
+
+      const breakdownEl = document.getElementById('heir-tax-breakdown');
+      if (breakdownEl) {
+        breakdownEl.innerHTML = result.heirDetails.map(h => {
+          const netReceive = Math.max(0, h.grossAssets - h.debts - h.taxAmount);
+          return `
+            <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs">
+              <div class="flex items-center justify-between font-bold text-slate-900">
+                <span>${h.name} <span class="text-[10px] font-semibold text-slate-500">(${h.relationship})</span></span>
+                <span class="text-indigo-700 font-extrabold">${h.taxAmount.toLocaleString()} 万円</span>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-500 mt-1">
+                <span>取得財産: ${h.grossAssets.toLocaleString()}万円</span>
+                <span>税引後手残り: <strong class="text-slate-700">${netReceive.toLocaleString()}万円</strong></span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // ==========================================
+    // 4. ドラッグ＆ドロップ・資産・人物操作ハンドラ
+    // ==========================================
+    function handleAssetDragStart(event, assetId) {
+      event.stopPropagation();
+      event.dataTransfer.setData('text/asset-id', assetId);
+      state.selectedAssetId = assetId;
+    }
+
+    function handleAssetDragEnd(event) {
+      document.querySelectorAll('.drop-zone').forEach(el => el.classList.remove('drag-over'));
+    }
+
+    function toggleSelectAsset(event, assetId) {
+      event.stopPropagation();
+      state.selectedAssetId = state.selectedAssetId === assetId ? null : assetId;
+      renderAll();
+    }
+
+    function handleZoneDragOver(event) {
+      event.preventDefault();
+      event.currentTarget.classList.add('drag-over');
+    }
+
+    function handleZoneDragLeave(event) {
+      event.currentTarget.classList.remove('drag-over');
+    }
+
+    function handleZoneDrop(event, targetOwnerId) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.classList.remove('drag-over');
+      const assetId = event.dataTransfer.getData('text/asset-id');
+      if (assetId) {
+        const asset = state.assets.find(a => a.id === assetId);
+        if (asset) {
+          asset.ownerId = targetOwnerId;
+          state.selectedAssetId = null;
+          renderAll();
+        }
+      }
+    }
+
+    function handleAssignSelectedAsset(targetOwnerId) {
+      if (!state.selectedAssetId) return;
+      const asset = state.assets.find(a => a.id === state.selectedAssetId);
+      if (asset) {
+        asset.ownerId = targetOwnerId;
+        state.selectedAssetId = null;
+        renderAll();
+      }
+    }
+
+    function handleHeirDragStart(event, heirId) {
+      event.stopPropagation();
+      state.draggedHeirId = heirId;
+      event.dataTransfer.setData('text/heir-id', heirId);
+      document.querySelectorAll('.gen-drop-zone').forEach(el => el.classList.add('slot-highlight'));
+    }
+
+    function handleHeirDragEnd(event) {
+      state.draggedHeirId = null;
+      state.cardDropMode = null;
+      document.querySelectorAll('.gen-drop-zone').forEach(el => el.classList.remove('slot-highlight', 'drag-over'));
+      document.querySelectorAll('.drop-zone').forEach(el => el.classList.remove('drag-over', 'drop-insert-before', 'drop-insert-after'));
+    }
+
+    function handleHeirCardDragOver(event, targetHeirId) {
+      event.preventDefault();
+      const el = event.currentTarget;
+      el.classList.remove('drag-over', 'drop-insert-before', 'drop-insert-after');
+
+      if (!state.draggedHeirId || state.draggedHeirId === targetHeirId) {
+        el.classList.add('drag-over');
+        state.cardDropMode = null;
+        return;
+      }
+
+      const rect = el.getBoundingClientRect();
+      const ratioY = (event.clientY - rect.top) / Math.max(1, rect.height);
+      if (ratioY < 0.28) {
+        el.classList.add('drop-insert-before');
+        state.cardDropMode = 'before';
+      } else if (ratioY > 0.72) {
+        el.classList.add('drop-insert-after');
+        state.cardDropMode = 'after';
+      } else {
+        el.classList.add('drag-over');
+        state.cardDropMode = 'inside';
+      }
+    }
+
+    function handleHeirCardDragLeave(event) {
+      const el = event.currentTarget;
+      el.classList.remove('drag-over', 'drop-insert-before', 'drop-insert-after');
+    }
+
+    function resetCategoryOrder(category) {
+      delete state.manualOrderCategories[category];
+      showToast('生年月日順（年長順）に整列しました');
+      renderAll();
+    }
+
+    function handleGenZoneDragOver(event) {
+      event.preventDefault();
+      event.currentTarget.classList.add('drag-over');
+    }
+
+    function handleGenZoneDragLeave(event) {
+      event.currentTarget.classList.remove('drag-over');
+    }
+
+    function handleGenZoneDrop(event, targetCategory) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.classList.remove('drag-over');
+      const draggedHeirId = event.dataTransfer.getData('text/heir-id') || state.draggedHeirId;
+      if (!draggedHeirId) return;
+
+      if (targetCategory === 'spouse') {
+        if (draggedHeirId === 'spouse') return;
+        if (state.hasSpouse) {
+          showToast('配偶者はすでに存在します。');
+          return;
+        }
+        const rel = state.relatives.find(r => r.id === draggedHeirId);
+        if (rel) {
+          state.spouseInfo.name = rel.name;
+          state.spouseInfo.birthDate = rel.birthDate;
+          state.spouseInfo.address = rel.address;
+          state.spouseInfo.gender = rel.gender;
+          state.hasSpouse = true;
+          state.assets.forEach(a => { if (a.ownerId === rel.id) a.ownerId = 'spouse'; });
+          state.relatives = state.relatives.filter(r => r.id !== rel.id);
+          renderAll();
+        }
+        return;
+      }
+
+      if (draggedHeirId === 'spouse') {
+        const newId = 'rel_' + Date.now();
+        state.relatives.push({
+          id: newId,
+          category: targetCategory,
+          parentId: 'decedent',
+          name: state.spouseInfo.name,
+          gender: state.spouseInfo.gender,
+          birthDate: state.spouseInfo.birthDate,
+          address: state.spouseInfo.address,
+          isCohabiting: false,
+          isDaishuOrAdopted: false,
+          isAdoptedByDecedent: false,
+          acquisitionType: '分割'
+        });
+        state.assets.forEach(a => { if (a.ownerId === 'spouse') a.ownerId = newId; });
+        state.hasSpouse = false;
+        renderAll();
+        return;
+      }
+
+      const rel = state.relatives.find(r => r.id === draggedHeirId);
+      if (rel) {
+        rel.category = targetCategory;
+        rel.parentId = 'decedent';
+        renderAll();
+      }
+    }
+
+    function handleHeirCardDrop(event, targetHeirId) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.classList.remove('drag-over', 'drop-insert-before', 'drop-insert-after');
+
+      const assetId = event.dataTransfer.getData('text/asset-id');
+      if (assetId) {
+        const asset = state.assets.find(a => a.id === assetId);
+        if (asset) {
+          asset.ownerId = targetHeirId;
+          state.selectedAssetId = null;
+          renderAll();
+        }
+        return;
+      }
+
+      const draggedHeirId = event.dataTransfer.getData('text/heir-id') || state.draggedHeirId;
+      const dropMode = state.cardDropMode || 'inside';
+      state.cardDropMode = null;
+      if (!draggedHeirId || draggedHeirId === targetHeirId) return;
+
+      const draggedRel = state.relatives.find(r => r.id === draggedHeirId);
+      const targetRel = targetHeirId === 'spouse'
+        ? { id: 'spouse', category: 'spouse', name: state.spouseInfo.name }
+        : state.relatives.find(r => r.id === targetHeirId);
+
+      if (!draggedRel || !targetRel) return;
+
+      // パターンC：カード上端(before)・下端(after)へのドロップは順序入れ替え（並び替え）を実行
+      if ((dropMode === 'before' || dropMode === 'after') && targetHeirId !== 'spouse') {
+        // 現在の表示順を配列に確定させてから移動
+        state.relatives = getOrderedRelatives();
+        const targetCategory = targetRel.category;
+        draggedRel.category = targetCategory;
+        if (targetCategory === 'child' || targetCategory === 'sibling' || targetCategory === 'parent') {
+          draggedRel.parentId = 'decedent';
+        }
+        state.manualOrderCategories[targetCategory] = true;
+
+        const withoutDragged = state.relatives.filter(r => r.id !== draggedHeirId);
+        const targetIdx = withoutDragged.findIndex(r => r.id === targetHeirId);
+        if (targetIdx !== -1) {
+          const insertIdx = dropMode === 'before' ? targetIdx : targetIdx + 1;
+          withoutDragged.splice(insertIdx, 0, draggedRel);
+          state.relatives = withoutDragged;
+          showToast(`${draggedRel.name} の順序を入れ替えました（続柄自動更新）`);
+        }
+        renderAll();
+        return;
+      }
+
+      // カード中央(inside)へのドロップは親子紐づけを実行
+      if (targetRel.category === 'child' && (draggedRel.category === 'grandchild' || draggedRel.category === 'child')) {
+        draggedRel.category = 'grandchild';
+        draggedRel.parentId = targetRel.id;
+        showToast(`${draggedRel.name} を ${targetRel.name} の子（孫）として紐づけました`);
+      } else if (targetRel.category === 'sibling' && (draggedRel.category === 'nephew_niece' || draggedRel.category === 'sibling')) {
+        draggedRel.category = 'nephew_niece';
+        draggedRel.parentId = targetRel.id;
+        showToast(`${draggedRel.name} を ${targetRel.name} の子（甥・姪）として紐づけました`);
+      } else if (targetRel.category === 'uncle_aunt') {
+        draggedRel.category = 'cousin';
+        draggedRel.parentId = targetRel.id;
+        showToast(`${draggedRel.name} を ${targetRel.name} の子（いとこ）として紐づけました`);
+      } else if (targetRel.category === 'cousin') {
+        draggedRel.category = 'second_cousin';
+        draggedRel.parentId = targetRel.id;
+        showToast(`${draggedRel.name} を ${targetRel.name} の子（はとこ）として紐づけました`);
+      } else if (draggedRel.category === 'in_law') {
+        draggedRel.parentId = targetRel.id;
+        showToast(`${draggedRel.name} を ${targetRel.name} の姻族として紐づけました`);
+      } else {
+        state.relatives = getOrderedRelatives();
+        state.manualOrderCategories[targetRel.category] = true;
+        const idx1 = state.relatives.findIndex(r => r.id === draggedHeirId);
+        const idx2 = state.relatives.findIndex(r => r.id === targetHeirId);
+        if (idx1 !== -1 && idx2 !== -1) {
+          const temp = state.relatives[idx1];
+          state.relatives[idx1] = state.relatives[idx2];
+          state.relatives[idx2] = temp;
+        }
+      }
+      renderAll();
+    }
+
+    function toggleAssetFields() {
+      const typeEl = document.getElementById('asset-type');
+      const areaWrap = document.getElementById('asset-area-wrapper');
+      if (!typeEl || !areaWrap) return;
+      areaWrap.style.display = (typeEl.value === 'land_home' || typeEl.value === 'land_rental' || typeEl.value === 'land_other') ? 'flex' : 'none';
+    }
+
+    function toggleAddAssetForm() {
+      const form = document.getElementById('add-asset-form');
+      const btn = document.getElementById('toggle-add-asset-btn');
+      if (!form) return;
+      const isHidden = form.classList.contains('hidden');
+      if (isHidden) {
+        form.classList.remove('hidden');
+        if (btn) btn.textContent = '✕ 閉じる';
+      } else {
+        form.classList.add('hidden');
+        if (btn) btn.textContent = '＋ 財産追加';
+      }
+    }
+
+    function handleAddAsset(event) {
+      event.preventDefault();
+      const typeEl = document.getElementById('asset-type');
+      const nameEl = document.getElementById('asset-name');
+      const amountEl = document.getElementById('asset-amount');
+      const areaEl = document.getElementById('asset-area');
+
+      const type = typeEl ? typeEl.value : 'cash';
+      const meta = ASSET_TYPE_META[type] || ASSET_TYPE_META.other_asset;
+      const name = (nameEl && nameEl.value.trim()) ? nameEl.value.trim() : meta.label;
+      const amount = amountEl ? Math.max(1, parseInt(amountEl.value, 10) || 0) : 0;
+      const area = areaEl ? (parseInt(areaEl.value, 10) || 0) : 0;
+
+      if (amount <= 0) return;
+
+      state.assets.push({
+        id: 'asset_' + Date.now(),
+        type,
+        name,
+        amount,
+        area: (type === 'land_home' || type === 'land_rental' || type === 'land_other') ? area : 0,
+        ownerId: 'unassigned'
+      });
+
+      if (nameEl) nameEl.value = '';
+      if (amountEl) amountEl.value = '';
+      if (areaEl) areaEl.value = '';
+      renderAll();
+    }
+
+    function deleteAsset(event, assetId) {
+      event.stopPropagation();
+      state.assets = state.assets.filter(a => a.id !== assetId);
+      if (state.selectedAssetId === assetId) state.selectedAssetId = null;
+      renderAll();
+    }
+
+    function openSplitModal(event, assetId) {
+      event.stopPropagation();
+      const asset = state.assets.find(a => a.id === assetId);
+      if (!asset || asset.amount < 2) return;
+      state.splittingAssetId = assetId;
+      setTextById('split-asset-name', `${asset.name}（合計 ${asset.amount.toLocaleString()}万円）`);
+      const slider = document.getElementById('split-slider');
+      if (slider) {
+        slider.min = 1;
+        slider.max = asset.amount - 1;
+        slider.value = Math.floor(asset.amount / 2);
+        updateSplitPreview(slider.value);
+      }
+      const modal = document.getElementById('split-modal');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function updateSplitPreview(val) {
+      const asset = state.assets.find(a => a.id === state.splittingAssetId);
+      if (!asset) return;
+      const v1 = parseInt(val, 10);
+      const v2 = asset.amount - v1;
+      setTextById('split-part1', `${v1.toLocaleString()}万円`);
+      setTextById('split-part2', `${v2.toLocaleString()}万円`);
+    }
+
+    function closeSplitModal() {
+      const modal = document.getElementById('split-modal');
+      if (modal) modal.classList.add('hidden');
+      state.splittingAssetId = null;
+    }
+
+    function confirmSplitAsset() {
+      const asset = state.assets.find(a => a.id === state.splittingAssetId);
+      const slider = document.getElementById('split-slider');
+      if (!asset || !slider) return;
+      const v1 = parseInt(slider.value, 10);
+      const v2 = asset.amount - v1;
+      if (v1 <= 0 || v2 <= 0) return;
+
+      const idx = state.assets.findIndex(a => a.id === asset.id);
+      const part1 = { ...asset, id: 'asset_' + Date.now() + '_1', name: `${asset.name} ①`, amount: v1 };
+      const part2 = { ...asset, id: 'asset_' + Date.now() + '_2', name: `${asset.name} ②`, amount: v2, ownerId: 'unassigned' };
+      state.assets.splice(idx, 1, part1, part2);
+
+      closeSplitModal();
+      renderAll();
+    }
+
+    function quickAddExtendedFromSlot() {
+      const select = document.getElementById('add-heir-category');
+      const allowed = ['grandchild', 'nephew_niece', 'cousin', 'second_cousin', 'in_law', 'other'];
+      if (select && !allowed.includes(select.value)) {
+        select.value = 'other';
+      }
+      addRelativeOrOther();
+    }
+
+    function addRelativeOrOther(overrideCategory = null, parentId = 'decedent') {
+      const select = document.getElementById('add-heir-category');
+      const category = overrideCategory || (select ? select.value : 'child');
+
+      if (category === 'spouse') {
+        if (state.hasSpouse) {
+          showToast('配偶者はすでに登録されています。');
+          return;
+        }
+        state.hasSpouse = true;
+        renderAll();
+        return;
+      }
+
+      const defaultNames = {
+        child: ['山田 三郎', '山田 花', '山田 四郎'],
+        grandchild: ['山田 健太', '山田 美咲'],
+        parent: ['山田 義男', '山田 節子'],
+        sibling: ['山田 健一', '山田 良子'],
+        nephew_niece: ['山田 翔太', '山田 結衣'],
+        uncle_aunt: ['山田 昭男', '山田 和子'],
+        cousin: ['佐藤 誠', '鈴木 陽子'],
+        second_cousin: ['高橋 蓮', '高橋 葵'],
+        in_law: ['山田 優子', '佐藤 健'],
+        other: ['田中 智子（受遺者）', '公益財団法人〇〇']
+      };
+
+      const existingSame = state.relatives.filter(r => r.category === category);
+      const namePool = defaultNames[category] || ['新規親族'];
+      const name = namePool[existingSame.length % namePool.length] + (existingSame.length >= namePool.length ? ` (${existingSame.length + 1})` : '');
+      const gender = existingSame.length % 2 === 0 ? 'male' : 'female';
+
+      let resolvedParentId = parentId;
+      if (resolvedParentId === 'decedent') {
+        if (category === 'grandchild') {
+          const firstChild = state.relatives.find(r => r.category === 'child');
+          if (firstChild) resolvedParentId = firstChild.id;
+        } else if (category === 'nephew_niece') {
+          const firstSibling = state.relatives.find(r => r.category === 'sibling');
+          if (firstSibling) resolvedParentId = firstSibling.id;
+        } else if (category === 'cousin') {
+          const firstUncle = state.relatives.find(r => r.category === 'uncle_aunt');
+          if (firstUncle) resolvedParentId = firstUncle.id;
+        } else if (category === 'second_cousin') {
+          const firstCousin = state.relatives.find(r => r.category === 'cousin');
+          if (firstCousin) resolvedParentId = firstCousin.id;
+        } else if (category === 'in_law') {
+          const firstChild = state.relatives.find(r => r.category === 'child');
+          if (firstChild) resolvedParentId = firstChild.id;
+          else if (state.hasSpouse) resolvedParentId = 'spouse';
+        }
+      }
+
+      const isStatutoryDefault = ['child', 'parent', 'sibling'].includes(category);
+      state.relatives.push({
+        id: 'rel_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        category,
+        parentId: resolvedParentId,
+        name,
+        gender,
+        birthDate: '昭和55年1月1日',
+        address: '東京都世田谷区成城二丁目1番1号',
+        isCohabiting: false,
+        isDaishuOrAdopted: false,
+        isAdoptedByDecedent: false,
+        adoptionType: 'ordinary',
+        isDeceasedBeforeDecedent: false,
+        deathDate: '',
+        acquisitionType: isStatutoryDefault ? '分割' : '遺贈'
+      });
+
+      renderAll();
+    }
+
+    function addChildToHeir(event, parentId, childCategory) {
+      if (event) event.stopPropagation();
+      addRelativeOrOther(childCategory, parentId);
+    }
+
+    function changeExtendedCategory(event, heirId, newCategory) {
+      if (event) event.stopPropagation();
+      const rel = state.relatives.find(r => r.id === heirId);
+      if (!rel) return;
+      rel.category = newCategory;
+      if (newCategory === 'grandchild') {
+        const c = state.relatives.find(r => r.category === 'child');
+        rel.parentId = c ? c.id : 'decedent';
+      } else if (newCategory === 'nephew_niece') {
+        const s = state.relatives.find(r => r.category === 'sibling');
+        rel.parentId = s ? s.id : 'decedent';
+      } else if (newCategory === 'cousin') {
+        const u = state.relatives.find(r => r.category === 'uncle_aunt');
+        rel.parentId = u ? u.id : 'decedent';
+      } else if (newCategory === 'second_cousin') {
+        const co = state.relatives.find(r => r.category === 'cousin');
+        rel.parentId = co ? co.id : 'decedent';
+      } else if (newCategory === 'in_law') {
+        const c = state.relatives.find(r => r.category === 'child');
+        rel.parentId = c ? c.id : (state.hasSpouse ? 'spouse' : 'decedent');
+      } else {
+        rel.parentId = 'decedent';
+      }
+      renderAll();
+    }
+
+    function enableSpouseFromSlot() {
+      state.hasSpouse = true;
+      renderAll();
+    }
+
+    function removeHeir(event, heirId) {
+      if (event) event.stopPropagation();
+      state.assets.forEach(a => {
+        if (a.ownerId === heirId) a.ownerId = 'unassigned';
+      });
+      if (heirId === 'spouse') {
+        state.hasSpouse = false;
+      } else {
+        state.relatives = state.relatives.filter(r => r.id !== heirId);
+      }
+      renderAll();
+    }
+
+    function toggleCohabit(event, heirId) {
+      if (event) event.stopPropagation();
+      const rel = state.relatives.find(r => r.id === heirId);
+      if (rel) {
+        rel.isCohabiting = !rel.isCohabiting;
+        renderAll();
+      }
+    }
+
+    function showToast(msg) {
+      const existing = document.getElementById('app-toast');
+      if (existing) existing.remove();
+      const div = document.createElement('div');
+      div.id = 'app-toast';
+      div.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg border border-slate-700';
+      div.textContent = msg;
+      document.body.appendChild(div);
+      setTimeout(() => div.remove(), 3000);
+    }
+
+    // ==========================================
+    // 5. パネル開閉・モーダル制御（個別編集・一括登記編集・正式プレビュー・A4横印刷）
+    // ==========================================
+    let isRightOpen = true;
+
+    function togglePane(side) {
+      if (side === 'right') {
+        isRightOpen = !isRightOpen;
+        const rightEl = document.getElementById('right-pane');
+        const centerEl = document.getElementById('center-pane');
+        const wideBtn = document.getElementById('toggle-wide-btn');
+        if (rightEl && centerEl) {
+          if (isRightOpen) {
+            rightEl.classList.remove('hidden');
+            centerEl.className = 'lg:col-span-8 xl:col-span-9 flex flex-col min-w-0 min-h-0 h-full overflow-hidden';
+            if (wideBtn) wideBtn.textContent = '↔ 関係図を全画面表示';
+          } else {
+            rightEl.classList.add('hidden');
+            centerEl.className = 'lg:col-span-12 flex flex-col min-w-0 min-h-0 h-full overflow-hidden';
+            if (wideBtn) wideBtn.textContent = '◀ 通常表示に戻す';
+          }
+        }
+        requestAnimationFrame(() => drawFamilyTreeConnectors());
+      }
+    }
+
+    function toggleWideMode() {
+      togglePane('right');
+    }
+
+    function setTreeZoom(zoom) {
+      state.treeZoom = zoom;
+      [0.75, 0.9, 1].forEach(z => {
+        const btn = document.getElementById(`zoom-btn-${z}`);
+        if (!btn) return;
+        if (z === zoom) {
+          btn.className = 'px-2 py-1 rounded-md text-[11px] font-bold bg-white text-indigo-700 shadow-2xs transition';
+        } else {
+          btn.className = 'px-2 py-1 rounded-md text-[11px] font-bold text-slate-600 hover:bg-white transition';
+        }
+      });
+      renderAll();
+    }
+
+    let editingPersonId = null;
+
+    function openPersonEditModal(event, personId) {
+      if (event) event.stopPropagation();
+      editingPersonId = personId;
+      const modal = document.getElementById('person-edit-modal');
+      const bodyEl = document.getElementById('person-edit-body');
+      const titleEl = document.getElementById('person-edit-title');
+      if (!modal || !bodyEl) return;
+
+      if (personId === 'decedent') {
+        if (titleEl) titleEl.textContent = '👤 被相続人の詳細情報編集';
+        bodyEl.innerHTML = `
+          <div><label class="block font-bold text-slate-700 mb-1">氏名</label><input id="pe-name" type="text" value="${state.decedent.name}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div><label class="block font-bold text-slate-700 mb-1">生年月日</label>${renderJapaneseDatePickerHTML('pe-birth', state.decedent.birthDate)}</div>
+            <div><label class="block font-bold text-slate-700 mb-1">死亡年月日</label>${renderJapaneseDatePickerHTML('pe-death', state.decedent.deathDate)}</div>
+          </div>
+          <div><label class="block font-bold text-slate-700 mb-1">最後の本籍</label><input id="pe-domicile" type="text" value="${state.decedent.domicile}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+          <div><label class="block font-bold text-slate-700 mb-1">最後の住所</label><input id="pe-address" type="text" value="${state.decedent.address}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+          <div><label class="block font-bold text-slate-700 mb-1">登記簿上の住所（異なる場合）</label><input id="pe-reg-address" type="text" value="${state.decedent.regAddress || ''}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+        `;
+      } else if (personId === 'spouse') {
+        if (titleEl) titleEl.textContent = '👤 配偶者の詳細情報編集';
+        bodyEl.innerHTML = `
+          <div class="grid grid-cols-3 gap-2">
+            <div class="col-span-2"><label class="block font-bold text-slate-700 mb-1">氏名</label><input id="pe-name" type="text" value="${state.spouseInfo.name}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+            <div><label class="block font-bold text-slate-700 mb-1">続柄</label><select id="pe-gender" class="w-full rounded-lg border border-slate-300 px-2 py-1.5"><option value="female" ${state.spouseInfo.gender === 'female' ? 'selected' : ''}>妻</option><option value="male" ${state.spouseInfo.gender === 'male' ? 'selected' : ''}>夫</option></select></div>
+          </div>
+          <div><label class="block font-bold text-slate-700 mb-1">生年月日</label>${renderJapaneseDatePickerHTML('pe-birth', state.spouseInfo.birthDate)}</div>
+          <div><label class="block font-bold text-slate-700 mb-1">登記区分</label><select id="pe-acq" class="w-full rounded-lg border border-slate-300 px-2 py-1.5"><option value="相続" ${!state.spouseInfo.isRenounced && state.spouseInfo.acquisitionType === '相続' ? 'selected' : ''}>（相続）</option><option value="分割" ${!state.spouseInfo.isRenounced && state.spouseInfo.acquisitionType === '分割' ? 'selected' : ''}>（分割）</option><option value="相続放棄" ${state.spouseInfo.isRenounced || state.spouseInfo.acquisitionType === '相続放棄' ? 'selected' : ''}>（相続放棄）</option></select></div>
+          <div><label class="block font-bold text-slate-700 mb-1">現住所</label><input id="pe-address" type="text" value="${state.spouseInfo.address}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+        `;
+      } else {
+        const rel = state.relatives.find(r => r.id === personId);
+        if (!rel) return;
+        if (titleEl) titleEl.textContent = `👤 ${rel.name} の詳細情報編集`;
+
+        const parentCandidates = [
+          { id: 'decedent', label: `被相続人（${state.decedent.name}）` },
+          ...(state.hasSpouse ? [{ id: 'spouse', label: `配偶者（${state.spouseInfo.name}）` }] : []),
+          ...state.relatives.filter(r => r.id !== rel.id).map(r => ({ id: r.id, label: r.name }))
+        ];
+
+        bodyEl.innerHTML = `
+          <div class="grid grid-cols-3 gap-2">
+            <div class="col-span-2"><label class="block font-bold text-slate-700 mb-1">氏名</label><input id="pe-name" type="text" value="${rel.name}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+            <div><label class="block font-bold text-slate-700 mb-1">性別</label><select id="pe-gender" class="w-full rounded-lg border border-slate-300 px-2 py-1.5"><option value="male" ${rel.gender === 'male' ? 'selected' : ''}>男性</option><option value="female" ${rel.gender === 'female' ? 'selected' : ''}>女性</option></select></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block font-bold text-slate-700 mb-1">続柄区分</label>
+              <select id="pe-category" class="w-full rounded-lg border border-slate-300 px-2 py-1.5">
+                <option value="child" ${rel.category === 'child' ? 'selected' : ''}>子</option>
+                <option value="grandchild" ${rel.category === 'grandchild' ? 'selected' : ''}>孫</option>
+                <option value="parent" ${rel.category === 'parent' ? 'selected' : ''}>父母</option>
+                <option value="sibling" ${rel.category === 'sibling' ? 'selected' : ''}>兄弟姉妹</option>
+                <option value="nephew_niece" ${rel.category === 'nephew_niece' ? 'selected' : ''}>甥・姪</option>
+                <option value="uncle_aunt" ${rel.category === 'uncle_aunt' ? 'selected' : ''}>おじ・おば</option>
+                <option value="cousin" ${rel.category === 'cousin' ? 'selected' : ''}>いとこ</option>
+                <option value="second_cousin" ${rel.category === 'second_cousin' ? 'selected' : ''}>はとこ</option>
+                <option value="in_law" ${rel.category === 'in_law' ? 'selected' : ''}>姻族</option>
+                <option value="other" ${rel.category === 'other' ? 'selected' : ''}>他人（受遺者）</option>
+              </select>
+            </div>
+            <div><label class="block font-bold text-slate-700 mb-1">接続元（親・系統）</label>
+              <select id="pe-parent" class="w-full rounded-lg border border-slate-300 px-2 py-1.5">
+                ${parentCandidates.map(p => `<option value="${p.id}" ${rel.parentId === p.id ? 'selected' : ''}>${p.label}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div><label class="block font-bold text-slate-700 mb-1">生年月日</label>${renderJapaneseDatePickerHTML('pe-birth', rel.birthDate)}</div>
+          <div><label class="block font-bold text-slate-700 mb-1">登記区分</label><select id="pe-acq" class="w-full rounded-lg border border-slate-300 px-2 py-1.5"><option value="分割" ${!rel.isRenounced && rel.acquisitionType === '分割' ? 'selected' : ''}>（分割）</option><option value="相続" ${!rel.isRenounced && rel.acquisitionType === '相続' ? 'selected' : ''}>（相続）</option><option value="遺贈" ${!rel.isRenounced && rel.acquisitionType === '遺贈' ? 'selected' : ''}>（遺贈）</option><option value="相続放棄" ${rel.isRenounced || rel.acquisitionType === '相続放棄' ? 'selected' : ''}>（相続放棄）</option></select></div>
+          <div><label class="block font-bold text-slate-700 mb-1">現住所</label><input id="pe-address" type="text" value="${rel.address}" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"></div>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <label class="flex items-center gap-2 font-bold text-rose-800 cursor-pointer">
+              <input id="pe-deceased" type="checkbox" ${rel.isDeceasedBeforeDecedent ? 'checked' : ''} class="rounded text-rose-600">
+              <span>死亡（被相続人より前に死亡で被代襲者となり、子である孫・甥姪が代襲相続人になります）</span>
+            </label>
+            <div class="pl-5">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">死亡年月日（死亡時のみ記載）</label>
+              ${renderJapaneseDatePickerHTML('pe-death', rel.deathDate || '')}
+            </div>
+          </div>
+          <div class="space-y-1.5 pt-1 border-t border-slate-100">
+            <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+              <input id="pe-cohabit" type="checkbox" ${rel.isCohabiting ? 'checked' : ''} class="rounded text-indigo-600">
+              <span>被相続人と同居（小規模宅地等の特例対象）</span>
+            </label>
+            <div class="p-2 rounded-lg bg-indigo-50/70 border border-indigo-200 space-y-1.5">
+              <label class="flex items-center gap-2 font-bold text-indigo-900 cursor-pointer">
+                <input id="pe-adopted" type="checkbox" ${rel.isAdoptedByDecedent ? 'checked' : ''} class="rounded text-indigo-600">
+                <span>被相続人と養子縁組（第1順位の法定相続人になる）</span>
+              </label>
+              <div class="pl-5 flex items-center gap-2">
+                <span class="text-[10px] font-semibold text-indigo-800">縁組区分:</span>
+                <select id="pe-adoption-type" class="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-800">
+                  <option value="ordinary" ${(rel.adoptionType || 'ordinary') === 'ordinary' ? 'selected' : ''}>普通養子（実子あり1人・なし2人まで算入）</option>
+                  <option value="special" ${rel.adoptionType === 'special' ? 'selected' : ''}>特別養子縁組（実子扱い・人数制限なし）</option>
+                  <option value="stepchild" ${rel.adoptionType === 'stepchild' ? 'selected' : ''}>配偶者の連れ子養子（実子扱い・人数制限なし）</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      modal.classList.remove('hidden');
+    }
+
+    function closePersonEditModal() {
+      const modal = document.getElementById('person-edit-modal');
+      if (modal) modal.classList.add('hidden');
+      editingPersonId = null;
+    }
+
+    function savePersonEdit() {
+      if (!editingPersonId) return;
+      if (editingPersonId === 'decedent') {
+        state.decedent.name = document.getElementById('pe-name').value;
+        state.decedent.birthDate = document.getElementById('pe-birth').value;
+        state.decedent.deathDate = document.getElementById('pe-death').value;
+        state.decedent.domicile = document.getElementById('pe-domicile').value;
+        state.decedent.address = document.getElementById('pe-address').value;
+        state.decedent.regAddress = document.getElementById('pe-reg-address').value;
+      } else if (editingPersonId === 'spouse') {
+        state.spouseInfo.name = document.getElementById('pe-name').value;
+        state.spouseInfo.gender = document.getElementById('pe-gender').value;
+        state.spouseInfo.birthDate = document.getElementById('pe-birth').value;
+        state.spouseInfo.acquisitionType = document.getElementById('pe-acq').value;
+        state.spouseInfo.address = document.getElementById('pe-address').value;
+        state.spouseInfo.isRenounced = (state.spouseInfo.acquisitionType === '相続放棄');
+      } else {
+        const rel = state.relatives.find(r => r.id === editingPersonId);
+        if (rel) {
+          rel.name = document.getElementById('pe-name').value;
+          rel.gender = document.getElementById('pe-gender').value;
+          rel.category = document.getElementById('pe-category').value;
+          rel.parentId = document.getElementById('pe-parent').value;
+          rel.birthDate = document.getElementById('pe-birth').value;
+          rel.acquisitionType = document.getElementById('pe-acq').value;
+          rel.address = document.getElementById('pe-address').value;
+          rel.isRenounced = (rel.acquisitionType === '相続放棄');
+          const deceasedEl = document.getElementById('pe-deceased');
+          if (deceasedEl) rel.isDeceasedBeforeDecedent = deceasedEl.checked;
+          const deathEl = document.getElementById('pe-death');
+          if (deathEl) rel.deathDate = deathEl.value;
+          const cohabitEl = document.getElementById('pe-cohabit');
+          if (cohabitEl) rel.isCohabiting = cohabitEl.checked;
+          const adoptedEl = document.getElementById('pe-adopted');
+          if (adoptedEl) {
+            rel.isAdoptedByDecedent = adoptedEl.checked;
+            const adoptTypeEl = document.getElementById('pe-adoption-type');
+            if (adoptTypeEl) rel.adoptionType = adoptTypeEl.value;
+            if (rel.isAdoptedByDecedent && rel.acquisitionType === '遺贈') {
+              rel.acquisitionType = '分割';
+            }
+          }
+        }
+      }
+
+      closePersonEditModal();
+      renderAll();
+    }
+
+    function openRegistryModal() {
+      const modal = document.getElementById('registry-modal');
+      if (!modal) return;
+      let bodyDiv = modal.querySelector('.registry-modal-body');
+      if (!bodyDiv) {
+        bodyDiv = document.createElement('div');
+        bodyDiv.className = 'registry-modal-body p-4 overflow-y-auto space-y-4 text-xs flex-1';
+        modal.firstElementChild.insertBefore(bodyDiv, modal.firstElementChild.lastElementChild);
+      }
+
+      const heirs = getActiveHeirs();
+      bodyDiv.innerHTML = `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="font-extrabold text-slate-900">被相続人情報</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div><label class="text-slate-500">氏名</label><input id="reg-dec-name" type="text" value="${state.decedent.name}" class="w-full rounded border border-slate-300 px-2 py-1 mt-0.5"></div>
+            <div><label class="text-slate-500">死亡年月日</label><div class="mt-0.5">${renderJapaneseDatePickerHTML('reg-dec-death', state.decedent.deathDate)}</div></div>
+            <div><label class="text-slate-500">最後の本籍</label><input id="reg-dec-domicile" type="text" value="${state.decedent.domicile}" class="w-full rounded border border-slate-300 px-2 py-1 mt-0.5"></div>
+            <div><label class="text-slate-500">最後の住所</label><input id="reg-dec-address" type="text" value="${state.decedent.address}" class="w-full rounded border border-slate-300 px-2 py-1 mt-0.5"></div>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="font-extrabold text-slate-900">相続人・被代襲者・受遺者一覧（登記区分で「（相続放棄）」を選択すると民法上の相続放棄として計算します）</div>
+          ${heirs.map(h => `
+            <div class="p-2.5 rounded-xl border border-slate-200 space-y-2">
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
+                <div class="sm:col-span-3 font-bold text-slate-800 pt-1">${h.relationship}：${h.name}</div>
+                <div class="sm:col-span-4">${renderJapaneseDatePickerHTML(`reg-birth-${h.id}`, h.birthDate, `data-reg-birth="${h.id}"`)}</div>
+                <div class="sm:col-span-3"><input data-reg-addr="${h.id}" type="text" value="${h.address}" class="w-full rounded border border-slate-300 px-2 py-1" placeholder="現住所"></div>
+                <div class="sm:col-span-2">
+                  <select data-reg-acq="${h.id}" class="w-full rounded border border-slate-300 px-2 py-1">
+                    <option value="相続" ${!h.isRenounced && h.acquisitionType === '相続' ? 'selected' : ''}>（相続）</option>
+                    <option value="分割" ${!h.isRenounced && h.acquisitionType === '分割' ? 'selected' : ''}>（分割）</option>
+                    <option value="遺贈" ${!h.isRenounced && h.acquisitionType === '遺贈' ? 'selected' : ''}>（遺贈）</option>
+                    <option value="相続放棄" ${h.isRenounced || h.acquisitionType === '相続放棄' ? 'selected' : ''}>（相続放棄）</option>
+                  </select>
+                </div>
+              </div>
+              ${h.id !== 'spouse' ? `
+                <div class="flex flex-wrap items-center gap-3 pt-1.5 border-t border-slate-100 text-[11px]">
+                  <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                    <input data-reg-deceased="${h.id}" type="checkbox" ${h.isDeceasedBeforeDecedent ? 'checked' : ''} class="rounded text-rose-600">
+                    <span>死亡（被代襲者）</span>
+                  </label>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-slate-500">死亡日:</span>
+                    ${renderJapaneseDatePickerHTML(`reg-death-${h.id}`, h.deathDate || '', `data-reg-death="${h.id}"`)}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+      modal.classList.remove('hidden');
+    }
+
+    function closeRegistryModal() {
+      const modal = document.getElementById('registry-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function saveRegistryDetails() {
+      const decName = document.getElementById('reg-dec-name');
+      if (decName) state.decedent.name = decName.value;
+      const decDeath = document.getElementById('reg-dec-death');
+      if (decDeath) state.decedent.deathDate = decDeath.value;
+      const decDom = document.getElementById('reg-dec-domicile');
+      if (decDom) state.decedent.domicile = decDom.value;
+      const decAddr = document.getElementById('reg-dec-address');
+      if (decAddr) state.decedent.address = decAddr.value;
+
+      document.querySelectorAll('[data-reg-birth]').forEach(el => {
+        const id = el.getAttribute('data-reg-birth');
+        if (id === 'spouse') state.spouseInfo.birthDate = el.value;
+        else {
+          const rel = state.relatives.find(r => r.id === id);
+          if (rel) rel.birthDate = el.value;
+        }
+      });
+      document.querySelectorAll('[data-reg-addr]').forEach(el => {
+        const id = el.getAttribute('data-reg-addr');
+        if (id === 'spouse') state.spouseInfo.address = el.value;
+        else {
+          const rel = state.relatives.find(r => r.id === id);
+          if (rel) rel.address = el.value;
+        }
+      });
+      document.querySelectorAll('[data-reg-acq]').forEach(el => {
+        const id = el.getAttribute('data-reg-acq');
+        if (id === 'spouse') {
+          state.spouseInfo.acquisitionType = el.value;
+          state.spouseInfo.isRenounced = (el.value === '相続放棄');
+        } else {
+          const rel = state.relatives.find(r => r.id === id);
+          if (rel) {
+            if (el.value === '被代襲') {
+              rel.isDeceasedBeforeDecedent = true;
+            } else {
+              rel.acquisitionType = el.value;
+              rel.isRenounced = (el.value === '相続放棄');
+            }
+          }
+        }
+      });
+      document.querySelectorAll('[data-reg-renounced]').forEach(el => {
+        const id = el.getAttribute('data-reg-renounced');
+        if (id === 'spouse') {
+          state.spouseInfo.isRenounced = el.checked;
+          if (el.checked) state.spouseInfo.acquisitionType = '相続放棄';
+        } else {
+          const rel = state.relatives.find(r => r.id === id);
+          if (rel) {
+            rel.isRenounced = el.checked;
+            if (el.checked) rel.acquisitionType = '相続放棄';
+          }
+        }
+      });
+      document.querySelectorAll('[data-reg-deceased]').forEach(el => {
+        const id = el.getAttribute('data-reg-deceased');
+        const rel = state.relatives.find(r => r.id === id);
+        if (rel) rel.isDeceasedBeforeDecedent = el.checked;
+      });
+      document.querySelectorAll('[data-reg-death]').forEach(el => {
+        const id = el.getAttribute('data-reg-death');
+        const rel = state.relatives.find(r => r.id === id);
+        if (rel) rel.deathDate = el.value;
+      });
+
+      closeRegistryModal();
+      renderAll();
+    }
+
+    function openOfficialPreviewModal() {
+      const statutoryHeirs = getActiveHeirs().filter(h => h.isCivilLawHeir);
+      const spouse = statutoryHeirs.find(h => h.role === 'spouse');
+      const parents = statutoryHeirs.filter(h => h.category === 'parent');
+      const siblings = statutoryHeirs.filter(h => h.category === 'sibling');
+      const children = statutoryHeirs.filter(h => h.category === 'child' || h.isAdoptedByDecedent);
+      const grandchildren = statutoryHeirs.filter(h => h.category === 'grandchild' && !h.isAdoptedByDecedent);
+      const nephewNieces = statutoryHeirs.filter(h => h.category === 'nephew_niece' && !h.isAdoptedByDecedent);
+
+      const canvas = document.getElementById('official-diagram-canvas');
+      if (!canvas) return;
+
+      const renderOfficialBox = (h) => `
+        <div data-off-id="${h.id}" class="relative z-10 bg-white border ${(h.isPredeceased || h.isRenounced) ? 'border-dashed border-slate-600 text-slate-600' : 'border-slate-800'} px-3 py-2 text-left min-w-[185px] max-w-[220px] text-[11px] leading-snug">
+          <div class="font-bold">${h.isRenounced ? '（相続放棄）' : (h.isPredeceased ? '（被代襲者）' : `（${h.acquisitionType || '相続'}）`)}${h.relationship.replace('（被代襲者）', '').replace('（代襲相続人）', '').replace('（二重資格）', '')}</div>
+          <div class="text-sm font-bold tracking-wider my-0.5">${h.name}</div>
+          ${(h.isPredeceased || h.isRenounced) ? '' : `<div>住所：${h.address}</div>`}
+          <div>出生：${h.birthDate}</div>
+          ${h.isPredeceased ? `<div>死亡：${h.deathDate || '相続開始前死亡'}</div>` : ''}
+        </div>
+      `;
+
+      canvas.innerHTML = `
+        <div id="official-diagram-root" class="relative min-w-[820px] flex flex-col items-center gap-6 py-3 text-slate-950">
+          <div class="w-full text-center text-lg font-bold tracking-[0.25em] border-b-2 border-slate-900 pb-2 mb-2">
+            被相続人 ${state.decedent.name} 相続関係説明図
+          </div>
+
+          <div class="flex flex-row items-center justify-center gap-14">
+            ${parents.length > 0 ? `
+              <div class="flex flex-col items-center justify-center gap-6">
+                ${parents.map(renderOfficialBox).join('')}
+              </div>
+            ` : ''}
+
+            <div class="flex flex-col items-center justify-center gap-6">
+              ${siblings.length > 0 ? `
+                <div class="flex flex-col items-center gap-4">
+                  ${siblings.map(renderOfficialBox).join('')}
+                </div>
+              ` : ''}
+
+              <div data-off-id="decedent" class="relative z-10 bg-white border-2 border-slate-950 px-3.5 py-2.5 text-left min-w-[230px] text-[11px] leading-snug">
+                <div class="font-bold">被相続人</div>
+                <div class="text-base font-bold tracking-wider my-0.5">${state.decedent.name}</div>
+                <div>最後の本籍：${state.decedent.domicile}</div>
+                <div>最後の住所：${state.decedent.address}</div>
+                ${state.decedent.regAddress ? `<div>登記簿上の住所：${state.decedent.regAddress}</div>` : ''}
+                <div>出生：${state.decedent.birthDate}</div>
+                <div>死亡：${state.decedent.deathDate}</div>
+              </div>
+
+              ${spouse ? renderOfficialBox(spouse) : ''}
+            </div>
+
+            ${(children.length > 0 || nephewNieces.length > 0 || grandchildren.length > 0) ? `
+              <div class="flex flex-col items-start justify-center gap-6">
+                ${nephewNieces.map(renderOfficialBox).join('')}
+                ${children.map(c => {
+                  const myGc = grandchildren.filter(g => g.parentId === c.id);
+                  return `
+                    <div class="flex flex-row items-center gap-10">
+                      ${renderOfficialBox(c)}
+                      ${myGc.length > 0 ? `
+                        <div class="flex flex-col items-start gap-4">
+                          ${myGc.map(renderOfficialBox).join('')}
+                        </div>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="w-full text-right text-[10px] text-slate-600 mt-2">
+            ※ 法定相続人（民法上の相続人・養子・代襲相続人）のみ記載しています。
+          </div>
+        </div>
+      `;
+
+      const modal = document.getElementById('official-preview-modal');
+      if (modal) modal.classList.remove('hidden');
+
+      requestAnimationFrame(() => drawOfficialPreviewConnectors(statutoryHeirs));
+    }
+
+    function drawOfficialPreviewConnectors(statutoryHeirs) {
+      const root = document.getElementById('official-diagram-root');
+      if (!root) return;
+      const width = root.scrollWidth;
+      const height = root.scrollHeight;
+      if (width === 0 || height === 0) return;
+
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('width', width);
+      svg.setAttribute('height', height);
+      svg.style.position = 'absolute';
+      svg.style.top = '0';
+      svg.style.left = '0';
+      svg.style.pointerEvents = 'none';
+      svg.style.zIndex = '1';
+
+      const rootRect = root.getBoundingClientRect();
+      const getBox = (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          x: r.left - rootRect.left + r.width / 2,
+          y: r.top - rootRect.top + r.height / 2,
+          top: r.top - rootRect.top,
+          bottom: r.bottom - rootRect.top,
+          left: r.left - rootRect.left,
+          right: r.right - rootRect.left
+        };
+      };
+
+      const addLine = (x1, y1, x2, y2, w = 1.5) => {
+        const line = document.createElementNS(svgNS, 'line');
+        line.setAttribute('x1', x1);
+        line.setAttribute('y1', y1);
+        line.setAttribute('x2', x2);
+        line.setAttribute('y2', y2);
+        line.setAttribute('stroke', '#0f172a');
+        line.setAttribute('stroke-width', w);
+        svg.appendChild(line);
+      };
+
+      const decEl = root.querySelector('[data-off-id="decedent"]');
+      if (!decEl) return;
+      const dec = getBox(decEl);
+
+      const spEl = root.querySelector('[data-off-id="spouse"]');
+      let marriageOriginX = dec.right;
+      let marriageOriginY = dec.y;
+
+      if (spEl) {
+        const sp = getBox(spEl);
+        const y1 = Math.min(dec.bottom, sp.bottom);
+        const y2 = Math.max(dec.top, sp.top);
+        const mx = (dec.x + sp.x) / 2;
+        addLine(mx - 2.5, y1, mx - 2.5, y2, 1.5);
+        addLine(mx + 2.5, y1, mx + 2.5, y2, 1.5);
+        marriageOriginX = mx + 2.5;
+        marriageOriginY = (y1 + y2) / 2;
+      }
+
+      const parentBoxes = statutoryHeirs
+        .filter(h => h.category === 'parent')
+        .map(h => root.querySelector(`[data-off-id="${h.id}"]`))
+        .filter(Boolean)
+        .map(getBox);
+      if (parentBoxes.length > 0) {
+        const maxPRight = Math.max(...parentBoxes.map(p => p.right));
+        if (parentBoxes.length >= 2) {
+          const y1 = Math.min(parentBoxes[0].bottom, parentBoxes[1].bottom);
+          const y2 = Math.max(parentBoxes[0].top, parentBoxes[1].top);
+          const px = (parentBoxes[0].x + parentBoxes[1].x) / 2;
+          const pMidY = (y1 + y2) / 2;
+          addLine(px - 2.5, y1, px - 2.5, y2, 1.5);
+          addLine(px + 2.5, y1, px + 2.5, y2, 1.5);
+          const midX = Math.max(maxPRight + 14, px + 2.5 + (dec.left - (px + 2.5)) * 0.5);
+          addLine(px + 2.5, pMidY, midX, pMidY, 1.5);
+          addLine(midX, pMidY, midX, dec.y, 1.5);
+          addLine(midX, dec.y, dec.left, dec.y, 1.5);
+        } else {
+          const p = parentBoxes[0];
+          const midX = p.right + (dec.left - p.right) * 0.5;
+          addLine(p.right, p.y, midX, p.y, 1.5);
+          addLine(midX, p.y, midX, dec.y, 1.5);
+          addLine(midX, dec.y, dec.left, dec.y, 1.5);
+        }
+      }
+
+      const sibBoxes = statutoryHeirs
+        .filter(h => h.category === 'sibling')
+        .map(h => root.querySelector(`[data-off-id="${h.id}"]`))
+        .filter(Boolean)
+        .map(getBox);
+      if (sibBoxes.length > 0) {
+        const leftRail = dec.left - 18;
+        addLine(dec.left, dec.y, leftRail, dec.y, 1.5);
+        sibBoxes.forEach(s => {
+          addLine(leftRail, dec.y, leftRail, s.y, 1.5);
+          addLine(leftRail, s.y, s.left, s.y, 1.5);
+        });
+      }
+
+      const childBoxes = statutoryHeirs
+        .filter(h => h.category === 'child' || h.isAdoptedByDecedent)
+        .map(h => root.querySelector(`[data-off-id="${h.id}"]`))
+        .filter(Boolean)
+        .map(getBox);
+      if (childBoxes.length > 0) {
+        const cLeft = Math.min(...childBoxes.map(c => c.left));
+        const parentRightClearance = spEl
+          ? Math.max(dec.right, getBox(spEl).right)
+          : dec.right;
+        const branchX = parentRightClearance + (cLeft - parentRightClearance) * 0.5;
+        addLine(marriageOriginX, marriageOriginY, branchX, marriageOriginY, 1.5);
+        const minY = Math.min(marriageOriginY, ...childBoxes.map(c => c.y));
+        const maxY = Math.max(marriageOriginY, ...childBoxes.map(c => c.y));
+        addLine(branchX, minY, branchX, maxY, 1.5);
+        childBoxes.forEach(c => addLine(branchX, c.y, c.left, c.y, 1.5));
+      }
+
+      statutoryHeirs.filter(h => (h.category === 'grandchild' || h.category === 'nephew_niece') && !h.isAdoptedByDecedent).forEach(g => {
+        const pEl = root.querySelector(`[data-off-id="${g.parentId}"]`);
+        const gEl = root.querySelector(`[data-off-id="${g.id}"]`);
+        if (pEl && gEl) {
+          const p = getBox(pEl);
+          const gb = getBox(gEl);
+          const midX = p.right + (gb.left - p.right) * 0.5;
+          addLine(p.right, p.y, midX, p.y, 1.5);
+          addLine(midX, p.y, midX, gb.y, 1.5);
+          addLine(midX, gb.y, gb.left, gb.y, 1.5);
+        }
+      });
+
+      root.insertBefore(svg, root.firstChild);
+    }
+
+    function closeOfficialPreviewModal() {
+      const modal = document.getElementById('official-preview-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function printOfficialDiagram() {
+      const canvas = document.getElementById('official-diagram-canvas');
+      if (!canvas) return;
+      const statutoryHeirs = getActiveHeirs().filter(h => h.isCivilLawHeir);
+      const printWin = window.open('', '_blank', 'width=1123,height=794');
+      if (!printWin) {
+        window.print();
+        return;
+      }
+      printWin.document.write(`
+        <!DOCTYPE html>
+        <html lang="ja">
+        <head>
+          <meta charset="UTF-8">
+          <title>相続関係説明図</title>
+          <script src="https://cdn.tailwindcss.com"><\/script>
+          <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&display=swap" rel="stylesheet">
+          <style>
+            @page { size: A4 landscape; margin: 10mm; }
+            html, body { margin: 0; padding: 0; background: #ffffff; }
+            body { font-family: 'Shippori Mincho', 'Yu Mincho', serif; }
+            #official-print-sheet {
+              width: 277mm;
+              height: 188mm;
+              margin: 0 auto;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              overflow: hidden;
+            }
+          </style>
+        </head>
+        <body class="bg-white">
+          <div id="official-print-sheet">
+            ${canvas.innerHTML}
+          </div>
+          <script>
+            const statutoryHeirs = ${JSON.stringify(statutoryHeirs)};
+            function redrawPrintConnectors() {
+              const root = document.getElementById('official-diagram-root');
+              if (!root) return;
+              const oldSvg = root.querySelector('svg');
+              if (oldSvg) oldSvg.remove();
+
+              root.style.transform = 'none';
+              const width = root.scrollWidth;
+              const height = root.scrollHeight;
+              if (!width || !height) return;
+
+              const svgNS = 'http://www.w3.org/2000/svg';
+              const svg = document.createElementNS(svgNS, 'svg');
+              svg.setAttribute('width', width);
+              svg.setAttribute('height', height);
+              svg.style.position = 'absolute';
+              svg.style.top = '0';
+              svg.style.left = '0';
+              svg.style.pointerEvents = 'none';
+              svg.style.zIndex = '1';
+
+              const rootRect = root.getBoundingClientRect();
+              const getBox = (el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  x: r.left - rootRect.left + r.width / 2,
+                  y: r.top - rootRect.top + r.height / 2,
+                  top: r.top - rootRect.top,
+                  bottom: r.bottom - rootRect.top,
+                  left: r.left - rootRect.left,
+                  right: r.right - rootRect.left
+                };
+              };
+
+              const addLine = (x1, y1, x2, y2, w = 1.5) => {
+                const line = document.createElementNS(svgNS, 'line');
+                line.setAttribute('x1', x1);
+                line.setAttribute('y1', y1);
+                line.setAttribute('x2', x2);
+                line.setAttribute('y2', y2);
+                line.setAttribute('stroke', '#0f172a');
+                line.setAttribute('stroke-width', w);
+                svg.appendChild(line);
+              };
+
+              const decEl = root.querySelector('[data-off-id="decedent"]');
+              if (!decEl) return;
+              const dec = getBox(decEl);
+              const spEl = root.querySelector('[data-off-id="spouse"]');
+              let marriageOriginX = dec.right;
+              let marriageOriginY = dec.y;
+
+              if (spEl) {
+                const sp = getBox(spEl);
+                const y1 = Math.min(dec.bottom, sp.bottom);
+                const y2 = Math.max(dec.top, sp.top);
+                const mx = (dec.x + sp.x) / 2;
+                addLine(mx - 2.5, y1, mx - 2.5, y2, 1.5);
+                addLine(mx + 2.5, y1, mx + 2.5, y2, 1.5);
+                marriageOriginX = mx + 2.5;
+                marriageOriginY = (y1 + y2) / 2;
+              }
+
+              const parentBoxes = statutoryHeirs
+                .filter(h => h.category === 'parent')
+                .map(h => root.querySelector('[data-off-id="' + h.id + '"]'))
+                .filter(Boolean)
+                .map(getBox);
+              if (parentBoxes.length > 0) {
+                const maxPRight = Math.max(...parentBoxes.map(p => p.right));
+                if (parentBoxes.length >= 2) {
+                  const y1 = Math.min(parentBoxes[0].bottom, parentBoxes[1].bottom);
+                  const y2 = Math.max(parentBoxes[0].top, parentBoxes[1].top);
+                  const px = (parentBoxes[0].x + parentBoxes[1].x) / 2;
+                  const pMidY = (y1 + y2) / 2;
+                  addLine(px - 2.5, y1, px - 2.5, y2, 1.5);
+                  addLine(px + 2.5, y1, px + 2.5, y2, 1.5);
+                  const midX = Math.max(maxPRight + 14, px + 2.5 + (dec.left - (px + 2.5)) * 0.5);
+                  addLine(px + 2.5, pMidY, midX, pMidY, 1.5);
+                  addLine(midX, pMidY, midX, dec.y, 1.5);
+                  addLine(midX, dec.y, dec.left, dec.y, 1.5);
+                } else {
+                  const p = parentBoxes[0];
+                  const midX = p.right + (dec.left - p.right) * 0.5;
+                  addLine(p.right, p.y, midX, p.y, 1.5);
+                  addLine(midX, p.y, midX, dec.y, 1.5);
+                  addLine(midX, dec.y, dec.left, dec.y, 1.5);
+                }
+              }
+
+              const sibBoxes = statutoryHeirs
+                .filter(h => h.category === 'sibling')
+                .map(h => root.querySelector('[data-off-id="' + h.id + '"]'))
+                .filter(Boolean)
+                .map(getBox);
+              if (sibBoxes.length > 0) {
+                const leftRail = dec.left - 18;
+                addLine(dec.left, dec.y, leftRail, dec.y, 1.5);
+                sibBoxes.forEach(s => {
+                  addLine(leftRail, dec.y, leftRail, s.y, 1.5);
+                  addLine(leftRail, s.y, s.left, s.y, 1.5);
+                });
+              }
+
+              const childBoxes = statutoryHeirs
+                .filter(h => h.category === 'child' || h.isAdoptedByDecedent)
+                .map(h => root.querySelector('[data-off-id="' + h.id + '"]'))
+                .filter(Boolean)
+                .map(getBox);
+              if (childBoxes.length > 0) {
+                const cLeft = Math.min(...childBoxes.map(c => c.left));
+                const parentRightClearance = spEl
+                  ? Math.max(dec.right, getBox(spEl).right)
+                  : dec.right;
+                const branchX = parentRightClearance + Math.max(18, (cLeft - parentRightClearance) * 0.5);
+                addLine(marriageOriginX, marriageOriginY, branchX, marriageOriginY, 1.5);
+                const minY = Math.min(marriageOriginY, ...childBoxes.map(c => c.y));
+                const maxY = Math.max(marriageOriginY, ...childBoxes.map(c => c.y));
+                addLine(branchX, minY, branchX, maxY, 1.5);
+                childBoxes.forEach(c => addLine(branchX, c.y, c.left, c.y, 1.5));
+              }
+
+              statutoryHeirs.filter(h => (h.category === 'grandchild' || h.category === 'nephew_niece') && !h.isAdoptedByDecedent).forEach(g => {
+                const pEl = root.querySelector('[data-off-id="' + g.parentId + '"]');
+                const gEl = root.querySelector('[data-off-id="' + g.id + '"]');
+                if (pEl && gEl) {
+                  const p = getBox(pEl);
+                  const gb = getBox(gEl);
+                  const midX = p.right + (gb.left - p.right) * 0.5;
+                  addLine(p.right, p.y, midX, p.y, 1.5);
+                  addLine(midX, p.y, midX, gb.y, 1.5);
+                  addLine(midX, gb.y, gb.left, gb.y, 1.5);
+                }
+              });
+
+              root.insertBefore(svg, root.firstChild);
+
+              const sheet = document.getElementById('official-print-sheet');
+              const maxW = sheet ? sheet.clientWidth - 8 : 1030;
+              const maxH = sheet ? sheet.clientHeight - 8 : 690;
+              const sW = width > maxW ? maxW / width : 1;
+              const sH = height > maxH ? maxH / height : 1;
+              const scale = Math.min(1, sW, sH);
+              if (scale < 1) {
+                root.style.transform = 'scale(' + scale + ')';
+                root.style.transformOrigin = 'center center';
+              }
+            }
+
+            window.onload = function() {
+              const run = () => {
+                redrawPrintConnectors();
+                setTimeout(() => {
+                  redrawPrintConnectors();
+                  window.print();
+                }, 350);
+              };
+              if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(run);
+              } else {
+                run();
+              }
+            };
+          <\/script>
+        </body>
+        </html>
+      `);
+      printWin.document.close();
+    }
+
+    function printProposalSheet() {
+      const result = calculateInheritanceTax();
+      const unassigned = state.assets.filter(a => a.ownerId === 'unassigned');
+      const treeEl = document.getElementById('formal-family-tree');
+      const treeInner = treeEl ? treeEl.innerHTML : '';
+
+      const printWin = window.open('', '_blank', 'width=1123,height=794');
+      if (!printWin) {
+        window.print();
+        return;
+      }
+
+      const today = new Date();
+      const dateStr = `${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日`;
+
+      printWin.document.write(`
+        <!DOCTYPE html>
+        <html lang="ja">
+        <head>
+          <meta charset="UTF-8">
+          <title>相続税シミュレーション提案書（被相続人：${state.decedent.name}）</title>
+          <script src="https://cdn.tailwindcss.com"><\/script>
+          <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+          <style>
+            @page { size: A4 landscape; margin: 7mm; }
+            html, body { margin: 0; padding: 0; background: #ffffff; }
+            body { font-family: 'Noto Sans JP', sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .no-print, .add-slot-item { display: none !important; }
+            #a4-landscape-sheet {
+              width: 283mm;
+              height: 195mm;
+              max-width: 283mm;
+              max-height: 195mm;
+              margin: 0 auto;
+              box-sizing: border-box;
+              overflow: hidden;
+              display: flex;
+              flex-direction: column;
+            }
+          </style>
+        </head>
+        <body class="bg-white">
+          <div id="a4-landscape-sheet" class="p-2 bg-white">
+            <div id="proposal-header" class="flex items-end justify-between border-b-2 border-slate-900 pb-1.5 mb-2 shrink-0">
+              <div>
+                <div class="text-[10px] font-bold text-indigo-700">相続対策・遺産分割シミュレーション提案書</div>
+                <h1 class="text-base font-black text-slate-900 mt-0.5">被相続人：${state.decedent.name} 様 ご相続試算シート</h1>
+              </div>
+              <div class="text-right text-[10px] text-slate-600">
+                <div>作成日：${dateStr}</div>
+                <div>法定相続人：${result.statutoryCount}名 ／ 基礎控除額：${result.basicDeduction.toLocaleString()}万円</div>
+              </div>
+            </div>
+
+            <div id="proposal-body-grid" class="flex-1 min-h-0 grid grid-cols-12 gap-2.5 items-stretch">
+              <div id="left-diagram-box" class="col-span-8 border border-slate-300 rounded-xl p-2 bg-slate-50/30 flex flex-col overflow-hidden">
+                <div class="text-[10px] font-extrabold text-slate-800 mb-1 border-b border-slate-200 pb-0.5 shrink-0">■ 相続関係 ＆ 遺産配分プラン（左→右 世代進行）</div>
+                <div id="print-tree-wrapper" class="flex-1 min-h-0 flex justify-center items-center overflow-hidden w-full">
+                  ${treeInner}
+                </div>
+              </div>
+
+              <div id="right-summary-box" class="col-span-4 space-y-2 flex flex-col overflow-hidden">
+                <div class="bg-slate-900 text-white rounded-xl p-2.5 shrink-0">
+                  <div class="text-[10px] text-indigo-200 font-bold">今回の相続税 合計目安</div>
+                  <div class="text-xl font-black mt-0.5">${result.finalTotalTax.toLocaleString()} <span class="text-xs font-bold">万円</span></div>
+                  <div class="mt-1.5 pt-1.5 border-t border-white/20 space-y-0.5 text-[10px]">
+                    <div class="flex justify-between"><span>正味遺産総額</span><span class="font-bold">${result.netEstateBeforeExemptions.toLocaleString()} 万円</span></div>
+                    <div class="flex justify-between text-emerald-300"><span>小規模宅地特例減額</span><span class="font-bold">▲ ${result.totalShoukiboReduction.toLocaleString()} 万円</span></div>
+                    <div class="flex justify-between text-indigo-200"><span>基礎控除額</span><span class="font-bold">▲ ${result.basicDeduction.toLocaleString()} 万円</span></div>
+                    <div class="flex justify-between pt-0.5 border-t border-white/15"><span>課税遺産総額</span><span class="font-bold">${result.taxableBase.toLocaleString()} 万円</span></div>
+                  </div>
+                </div>
+
+                <div class="border border-slate-300 rounded-xl p-2 flex-1 overflow-hidden">
+                  <div class="text-[10px] font-extrabold text-slate-800 mb-1">■ 取得者別の税額・手残り試算</div>
+                  <table class="w-full text-[10px] border-collapse">
+                    <thead>
+                      <tr class="border-b border-slate-300 text-slate-500">
+                        <th class="text-left py-0.5">氏名（続柄）</th>
+                        <th class="text-right py-0.5">取得財産</th>
+                        <th class="text-right py-0.5">相続税額</th>
+                        <th class="text-right py-0.5">税引後手残</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${result.heirDetails.map(h => {
+                        const net = Math.max(0, h.grossAssets - h.debts - h.taxAmount);
+                        return `
+                          <tr class="border-b border-slate-100">
+                            <td class="py-0.5 font-bold">${h.name}<span class="text-[8px] text-slate-500 ml-0.5">(${h.relationship})</span></td>
+                            <td class="py-0.5 text-right">${h.grossAssets.toLocaleString()}万</td>
+                            <td class="py-0.5 text-right font-bold text-indigo-700">${h.taxAmount.toLocaleString()}万</td>
+                            <td class="py-0.5 text-right font-bold">${net.toLocaleString()}万</td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+
+                ${unassigned.length > 0 ? `
+                  <div class="border border-amber-300 bg-amber-50 rounded-xl p-2 text-[9px] text-amber-900 shrink-0">
+                    <div class="font-bold">※ 未配分の財産（${unassigned.length}件）：</div>
+                    <div>${unassigned.map(a => `${a.name}(${a.amount.toLocaleString()}万)`).join('、')}</div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <script>
+            function fitProposalToA4Landscape() {
+              const sheet = document.getElementById('a4-landscape-sheet');
+              const wrapper = document.getElementById('print-tree-wrapper');
+              const rightBox = document.getElementById('right-summary-box');
+              if (!sheet || !wrapper || !wrapper.firstElementChild) return;
+
+              const root = wrapper.firstElementChild;
+              root.querySelectorAll('.gen-drop-zone').forEach(zone => {
+                if (zone.querySelectorAll('[data-heir-id]').length === 0) {
+                  zone.style.display = 'none';
+                }
+              });
+              root.querySelectorAll('[data-gen-col]').forEach(col => {
+                if (col.getAttribute('data-gen-col') !== 'self-gen' && col.querySelectorAll('[data-heir-id]').length === 0) {
+                  col.style.display = 'none';
+                }
+              });
+
+              const oldSvg = root.querySelector('#tree-connector-svg');
+              if (oldSvg) oldSvg.remove();
+
+              root.style.transform = 'none';
+              root.style.width = 'auto';
+              root.style.gap = '28px';
+
+              const width = root.scrollWidth;
+              const height = root.scrollHeight;
+              if (width > 0 && height > 0) {
+                const svgNS = 'http://www.w3.org/2000/svg';
+                const svg = document.createElementNS(svgNS, 'svg');
+                svg.setAttribute('width', width);
+                svg.setAttribute('height', height);
+                svg.style.position = 'absolute';
+                svg.style.top = '0';
+                svg.style.left = '0';
+                svg.style.pointerEvents = 'none';
+                svg.style.zIndex = '1';
+
+                const rootRect = root.getBoundingClientRect();
+                const getBox = (el) => {
+                  const r = el.getBoundingClientRect();
+                  return {
+                    x: r.left - rootRect.left + r.width / 2,
+                    y: r.top - rootRect.top + r.height / 2,
+                    top: r.top - rootRect.top,
+                    bottom: r.bottom - rootRect.top,
+                    left: r.left - rootRect.left,
+                    right: r.right - rootRect.left
+                  };
+                };
+                const addLine = (x1, y1, x2, y2, color = '#334155', strokeWidth = 2, dash = '') => {
+                  const line = document.createElementNS(svgNS, 'line');
+                  line.setAttribute('x1', x1);
+                  line.setAttribute('y1', y1);
+                  line.setAttribute('x2', x2);
+                  line.setAttribute('y2', y2);
+                  line.setAttribute('stroke', color);
+                  line.setAttribute('stroke-width', strokeWidth);
+                  if (dash) line.setAttribute('stroke-dasharray', dash);
+                  svg.appendChild(line);
+                };
+
+                const decEl = root.querySelector('[onclick*="decedent"]');
+                const spouseEl = root.querySelector('[data-heir-id="spouse"]');
+                const parentColEl = root.querySelector('[data-gen-col="parent-gen"]');
+                const selfColEl = root.querySelector('[data-gen-col="self-gen"]');
+                const childColEl = root.querySelector('[data-gen-col="child-grandchild-gen"]');
+                if (decEl) {
+                  const dec = getBox(decEl);
+                  const parentCol = (parentColEl && parentColEl.style.display !== 'none') ? getBox(parentColEl) : null;
+                  const selfCol = selfColEl ? getBox(selfColEl) : dec;
+                  const childCol = (childColEl && childColEl.style.display !== 'none') ? getBox(childColEl) : null;
+                  const leftGutterX = parentCol ? (parentCol.right + selfCol.left) / 2 : (selfCol.left - 16);
+                  const rightGutterX = childCol ? (selfCol.right + childCol.left) / 2 : (selfCol.right + 16);
+                  let marriageOriginX = dec.right;
+                  let marriageOriginY = dec.y;
+                  if (spouseEl) {
+                    const sp = getBox(spouseEl);
+                    const yTop = Math.min(dec.bottom, sp.bottom);
+                    const yBottom = Math.max(dec.top, sp.top);
+                    const mx = (dec.x + sp.x) / 2;
+                    addLine(mx - 3, yTop, mx - 3, yBottom, '#1e293b', 2);
+                    addLine(mx + 3, yTop, mx + 3, yBottom, '#1e293b', 2);
+                    marriageOriginX = mx + 3;
+                    marriageOriginY = (yTop + yBottom) / 2;
+                  }
+
+                  const heirs = ${JSON.stringify(result.heirDetails)};
+                  const parentEls = heirs.filter(h => h.category === 'parent').map(h => root.querySelector('[data-heir-id="' + h.id + '"]')).filter(Boolean);
+                  if (parentEls.length > 0) {
+                    const pBoxes = parentEls.map(getBox);
+                    const maxPRight = Math.max(...pBoxes.map(p => p.right));
+                    const branchX = Math.max(maxPRight + 14, leftGutterX - 4);
+                    if (pBoxes.length >= 2) {
+                      const yTop = Math.min(pBoxes[0].bottom, pBoxes[1].bottom);
+                      const yBottom = Math.max(pBoxes[0].top, pBoxes[1].top);
+                      const px = (pBoxes[0].x + pBoxes[1].x) / 2;
+                      const pMidY = (yTop + yBottom) / 2;
+                      addLine(px - 3, yTop, px - 3, yBottom, '#1e293b', 2);
+                      addLine(px + 3, yTop, px + 3, yBottom, '#1e293b', 2);
+                      addLine(px + 3, pMidY, branchX, pMidY, '#1e293b', 2);
+                      addLine(branchX, pMidY, branchX, dec.y, '#1e293b', 2);
+                      addLine(branchX, dec.y, dec.left, dec.y, '#1e293b', 2);
+                    } else {
+                      const p = pBoxes[0];
+                      addLine(p.right, p.y, branchX, p.y, '#1e293b', 2);
+                      addLine(branchX, p.y, branchX, dec.y, '#1e293b', 2);
+                      addLine(branchX, dec.y, dec.left, dec.y, '#1e293b', 2);
+                    }
+                  }
+                  const childEls = heirs.filter(h => h.category === 'child').map(h => root.querySelector('[data-heir-id="' + h.id + '"]')).filter(Boolean);
+                  if (childEls.length > 0) {
+                    const cBoxes = childEls.map(getBox);
+                    const branchX = rightGutterX - 6;
+                    addLine(marriageOriginX, marriageOriginY, branchX, marriageOriginY, '#1e293b', 2);
+                    const minY = Math.min(marriageOriginY, ...cBoxes.map(c => c.y));
+                    const maxY = Math.max(marriageOriginY, ...cBoxes.map(c => c.y));
+                    addLine(branchX, minY, branchX, maxY, '#1e293b', 2);
+                    cBoxes.forEach(c => addLine(branchX, c.y, c.left, c.y, '#1e293b', 2));
+                  }
+                  const sibEls = heirs.filter(h => h.category === 'sibling').map(h => root.querySelector('[data-heir-id="' + h.id + '"]')).filter(Boolean);
+                  if (sibEls.length > 0) {
+                    const sBoxes = sibEls.map(getBox);
+                    const minSLeft = Math.min(...sBoxes.map(s => s.left), dec.left);
+                    const railX = minSLeft - 12;
+                    const decAttachY = dec.y - 10;
+                    addLine(dec.left, decAttachY, railX, decAttachY, '#475569', 2);
+                    sBoxes.forEach(s => {
+                      addLine(railX, decAttachY, railX, s.y, '#475569', 2);
+                      addLine(railX, s.y, s.left, s.y, '#475569', 2);
+                    });
+                  }
+                  const uncleEls = heirs.filter(h => h.category === 'uncle_aunt').map(h => root.querySelector('[data-heir-id="' + h.id + '"]')).filter(Boolean);
+                  if (uncleEls.length > 0) {
+                    const uBoxes = uncleEls.map(getBox);
+                    const maxURight = Math.max(...uBoxes.map(u => u.right));
+                    const channelX = Math.max(maxURight + 12, leftGutterX);
+                    const targetY = dec.y + 10;
+                    uBoxes.forEach(u => {
+                      addLine(u.right, u.y, channelX, u.y, '#64748b', 1.8, '4 3');
+                      addLine(channelX, u.y, channelX, targetY, '#64748b', 1.8, '4 3');
+                    });
+                    addLine(channelX, targetY, dec.left, targetY, '#64748b', 1.8, '4 3');
+                  }
+                  const childZoneEl = root.querySelector('[data-zone="child-zone"]');
+                  const grandchildZoneEl = root.querySelector('[data-zone="grandchild-zone"]');
+                  const childGrandchildGutterX = (childZoneEl && grandchildZoneEl && grandchildZoneEl.style.display !== 'none')
+                    ? (getBox(childZoneEl).right + getBox(grandchildZoneEl).left) / 2
+                    : null;
+                  heirs.forEach(h => {
+                    if ((h.category === 'grandchild' || h.category === 'nephew_niece') && h.parentId && h.parentId !== 'decedent') {
+                      const parentEl = root.querySelector('[data-heir-id="' + h.parentId + '"]');
+                      const childEl = root.querySelector('[data-heir-id="' + h.id + '"]');
+                      if (parentEl && childEl) {
+                        const p = getBox(parentEl);
+                        const c = getBox(childEl);
+                        const midX = (h.category === 'grandchild' && childGrandchildGutterX)
+                          ? childGrandchildGutterX
+                          : rightGutterX;
+                        addLine(p.right, p.y, midX, p.y, '#1e293b', 2);
+                        addLine(midX, p.y, midX, c.y, '#1e293b', 2);
+                        addLine(midX, c.y, c.left, c.y, '#1e293b', 2);
+                      }
+                    }
+                    if (h.isAdoptedByDecedent && h.category !== 'child') {
+                      const childEl = root.querySelector('[data-heir-id="' + h.id + '"]');
+                      if (childEl) {
+                        const c = getBox(childEl);
+                        const adoptX = rightGutterX + 4;
+                        const adoptOriginY = marriageOriginY + 8;
+                        addLine(marriageOriginX, adoptOriginY, adoptX, adoptOriginY, '#4f46e5', 2, '5 3');
+                        addLine(adoptX, adoptOriginY, adoptX, c.y, '#4f46e5', 2, '5 3');
+                        addLine(adoptX, c.y, c.left, c.y, '#4f46e5', 2, '5 3');
+                      }
+                    }
+                  });
+                  heirs.forEach(h => {
+                    if (!['cousin', 'second_cousin', 'in_law'].includes(h.category)) return;
+                    const targetEl = root.querySelector('[data-heir-id="' + h.id + '"]');
+                    if (!targetEl) return;
+                    const t = getBox(targetEl);
+                    const parentEl = (h.parentId && h.parentId !== 'decedent')
+                      ? root.querySelector('[data-heir-id="' + h.parentId + '"]')
+                      : null;
+                    const anchor = parentEl ? getBox(parentEl) : (h.category === 'in_law' && spouseEl ? getBox(spouseEl) : dec);
+                    const color = h.category === 'in_law' ? '#0d9488' : '#64748b';
+                    if (h.category === 'cousin' && parentEl) {
+                      const gutterX = leftGutterX - 3;
+                      addLine(anchor.right, anchor.y, gutterX, anchor.y, color, 1.6, '4 3');
+                      addLine(gutterX, anchor.y, gutterX, t.y, color, 1.6, '4 3');
+                      addLine(gutterX, t.y, t.left, t.y, color, 1.6, '4 3');
+                    } else {
+                      const gutterX = rightGutterX + 8;
+                      addLine(anchor.right, anchor.y, gutterX, anchor.y, color, 1.6, '4 3');
+                      addLine(gutterX, anchor.y, gutterX, t.y, color, 1.6, '4 3');
+                      addLine(gutterX, t.y, t.left, t.y, color, 1.6, '4 3');
+                    }
+                  });
+                }
+                root.insertBefore(svg, root.firstChild);
+              }
+
+              const availW = Math.max(200, wrapper.clientWidth - 8);
+              const availH = Math.max(200, wrapper.clientHeight - 8);
+              const scaleW = width > availW ? availW / width : 1;
+              const scaleH = height > availH ? availH / height : 1;
+              const autoScale = Math.min(1, scaleW, scaleH);
+
+              if (autoScale < 1) {
+                root.style.transform = 'scale(' + autoScale + ')';
+                root.style.transformOrigin = 'center center';
+              }
+
+              if (rightBox && rightBox.scrollHeight > rightBox.clientHeight && rightBox.clientHeight > 0) {
+                const rScale = Math.max(0.55, rightBox.clientHeight / rightBox.scrollHeight);
+                rightBox.style.zoom = rScale;
+              }
+            }
+
+            window.onload = function() {
+              const run = () => {
+                fitProposalToA4Landscape();
+                setTimeout(() => {
+                  fitProposalToA4Landscape();
+                  window.print();
+                }, 450);
+              };
+              if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(run);
+              } else {
+                run();
+              }
+            };
+          <\/script>
+        </body>
+        </html>
+      `);
+      printWin.document.close();
+    }
+
+    function resetToSample() {
+      state.decedent = {
+        name: '山田 太郎',
+        birthDate: '昭和15年3月10日',
+        deathDate: '令和7年5月12日',
+        domicile: '東京都世田谷区成城一丁目1番1号',
+        address: '東京都世田谷区成城一丁目1番1号',
+        regAddress: ''
+      };
+      state.spouseInfo = {
+        id: 'spouse',
+        name: '山田 花子',
+        birthDate: '昭和18年8月22日',
+        address: '東京都世田谷区成城一丁目1番1号',
+        gender: 'female',
+        isRenounced: false,
+        acquisitionType: '相続'
+      };
+      state.hasSpouse = true;
+      state.relatives = [
+        {
+          id: 'rel_1',
+          category: 'child',
+          parentId: 'decedent',
+          name: '山田 一郎',
+          gender: 'male',
+          birthDate: '昭和43年4月15日',
+          address: '東京都世田谷区成城一丁目1番1号',
+          isCohabiting: true,
+          isDaishuOrAdopted: false,
+          isAdoptedByDecedent: false,
+          adoptionType: 'ordinary',
+          isDeceasedBeforeDecedent: false,
+          isRenounced: false,
+          deathDate: '',
+          acquisitionType: '分割'
+        },
+        {
+          id: 'rel_2',
+          category: 'child',
+          parentId: 'decedent',
+          name: '山田 二郎',
+          gender: 'male',
+          birthDate: '昭和46年11月3日',
+          address: '神奈川県横浜市青葉区美しが丘二丁目5番地',
+          isCohabiting: false,
+          isDaishuOrAdopted: false,
+          isAdoptedByDecedent: false,
+          adoptionType: 'ordinary',
+          isDeceasedBeforeDecedent: false,
+          isRenounced: false,
+          deathDate: '',
+          acquisitionType: '分割'
+        }
+    ];
+    state.assets = getSampleAssets();
+      state.selectedAssetId = null;
+      state.manualOrderCategories = {};
+      state.treeZoom = 1;
+      setTreeZoom(1);
+      showToast('初期サンプル状態に戻しました');
+    }
+
+    window.addEventListener('beforeprint', () => {
+      drawFamilyTreeConnectors();
+    });
+
+    window.addEventListener('afterprint', () => {
+      drawFamilyTreeConnectors();
+    });
+
+    window.addEventListener('resize', () => {
+      drawFamilyTreeConnectors();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      state.assets = getSampleAssets();
+      toggleAssetFields();
+      renderAll();
+    });
+  </script>
+</body>
+</html>
